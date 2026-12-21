@@ -29,6 +29,7 @@ export const paymentDialog = `
       </div>
       <p class="payment-hint">${copy('Review taxes and the final total on Clover before paying.', 'Revisa los impuestos y el total en Clover antes de pagar.')}</p>
       <p class="payment-hint" id="kitchen-email" hidden>${copy('After payment, we’ll email your order details to the kitchen.', 'Después del pago, enviaremos los detalles de tu pedido por correo electrónico a la cocina.')}</p>
+      <p class="payment-hint" id="receipt-pickup" hidden><strong>${copy('Show your Clover receipt and this order at the truck.', 'Muestra tu recibo de Clover y este pedido en el camión.')}</strong> ${copy('Save the receipt after paying. Staff will check the payment and start cooking when you arrive.', 'Guarda el recibo después de pagar. El personal verificará el pago y empezará a preparar tu pedido cuando llegues.')}</p>
       <label class="payment-policy">
         <input type="checkbox" id="accept-policy" required>
         <span><strong>${policy}</strong> ${copy('I understand and agree.', 'Entiendo y acepto.')}</span>
@@ -44,6 +45,7 @@ if (result) history.replaceState(null, '', '/#order')
 
 interface Attempt {
   ref: string
+  receiptOnly?: boolean
   items: string
   notes: string
   verifying: boolean
@@ -73,6 +75,7 @@ export function bindPayment(
   const accept = document.querySelector<HTMLInputElement>('#accept-policy')!
   const info = document.querySelector<HTMLElement>('#payment-info')!
   const kitchenEmail = document.querySelector<HTMLElement>('#kitchen-email')!
+  const receiptPickup = document.querySelector<HTMLElement>('#receipt-pickup')!
   const notice = document.querySelector<HTMLElement>('#payment-result')!
   const checkout = document.querySelector<HTMLButtonElement>('#checkout')!
   const refresh = document.querySelector<HTMLButtonElement>('#refresh-payment')!
@@ -159,7 +162,13 @@ export function bindPayment(
     attempt = JSON.parse(sessionStorage.getItem(key) || 'null') ?? undefined
     if (attempt && JSON.stringify([...cart]) === attempt.items)
       notes.value = attempt.notes
-    if (attempt && (result === 'return' || attempt.verifying)) {
+    if (attempt?.receiptOnly) {
+      // A return or a browser Back action is never proof of payment.
+      showStatus(
+        'Already paid? Show your Clover receipt and order at the truck. Staff will verify payment before cooking. Check your receipt before paying again.',
+        '¿Ya pagaste? Muestra tu recibo de Clover y tu pedido en el camión. Verificaremos el pago antes de cocinar. Revisa tu recibo antes de volver a pagar.',
+      )
+    } else if (attempt && (result === 'return' || attempt.verifying)) {
       save({ ...attempt, verifying: true })
       void verify()
     } else if (result === 'return') {
@@ -201,12 +210,14 @@ export function bindPayment(
     )
     const currentVersion = version
     const items = [...cart]
+    const receiptOnly = !receiptPickup.hidden
     try {
       const data = await request({
         ...Object.fromEntries(new FormData(form)),
         items,
         notes: notes.value.trim(),
         language,
+        receiptOnly,
         accepted: accept.checked,
         subtotal: items.reduce(
           (total, [id, qty]) =>
@@ -225,11 +236,13 @@ export function bindPayment(
       if (
         url.protocol !== 'https:' ||
         !url.hostname.endsWith('.clover.com') ||
-        !/^[a-f0-9]{64}$/.test(data.ref)
+        receiptOnly !== (data.receiptOnly === true) ||
+        (!receiptOnly && !/^[a-f0-9]{64}$/.test(data.ref))
       )
         throw new Error()
       save({
-        ref: data.ref,
+        ref: receiptOnly ? '' : data.ref,
+        receiptOnly,
         items: JSON.stringify(items),
         notes: notes.value,
         sandbox,
@@ -253,7 +266,7 @@ export function bindPayment(
   }
 
   return async function showPayment() {
-    if (attempt && !refresh.hidden) {
+    if (attempt && (attempt.receiptOnly || !refresh.hidden)) {
       const proceed = window.confirm(
         tr(
           'Your last payment is unconfirmed. Have you checked that you were not charged?',
@@ -264,6 +277,7 @@ export function bindPayment(
     }
     const currentVersion = ++version
     kitchenEmail.hidden = true
+    receiptPickup.hidden = true
     accept.checked = ready = false
     updateButton()
     info.textContent = tr(
@@ -277,6 +291,7 @@ export function bindPayment(
       if (version !== currentVersion) return
       if (config.available !== true) throw new Error()
       sandbox = config.sandbox === true
+      receiptPickup.hidden = config.receiptOnly !== true
       kitchenEmail.hidden = config.kitchenEmail !== true
       info.textContent = sandbox
         ? tr(
