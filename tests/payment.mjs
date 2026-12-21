@@ -7,6 +7,7 @@ import { chromium } from 'playwright'
 const {
   module: { checkout, webhook },
 } = await runnerImport('./server/clover.ts')
+delete process.env.CLOVER_RECEIPT_PICKUP
 const origin = 'https://food.example'
 const merchant = 'TESTMERCHANT'
 const secret = 'test-only'
@@ -215,6 +216,29 @@ try {
   delete process.env.RESEND_API_KEY
   assert.equal((await post(order)).status, 200)
   assert.equal(pending.size, 0)
+  delete process.env.CLOVER_WEBHOOK_SECRET
+  assert.equal((await post(order)).status, 503)
+  process.env.CLOVER_RECEIPT_PICKUP = 'true'
+  process.env.RESEND_API_KEY = 'test-mail-key'
+  const manual = { ...order, receiptOnly: true }
+  const count = emails.length
+  assert.equal((await post(order)).status, 400)
+  assert.equal((await post({ ...manual, subtotal: 1 })).status, 400)
+  assert.deepEqual(await (await post(manual)).json(), { url: href, receiptOnly: true })
+  assert.equal(sent.body.redirectUrls, undefined)
+  assert.equal(sent.body.shoppingCart.lineItems[0].taxRates[0].id, 'tax')
+  assert.equal(sent.body.shoppingCart.lineItems[0].unitQty, 2)
+  assert.equal(sent.body.shoppingCart.lineItems[0].price, 1800)
+  assert.equal((await notify()).status, 503)
+  assert.equal(await status(), false)
+  assert.equal(pending.size, 0)
+  assert.equal(emails.length, count)
+  delete process.env.CLOVER_TAX_ID
+  assert.equal((await post(manual)).status, 503)
+  process.env.CLOVER_TAX_ID = 'tax'
+  delete process.env.CLOVER_RECEIPT_PICKUP
+  process.env.CLOVER_WEBHOOK_SECRET = secret
+  delete process.env.RESEND_API_KEY
   globalThis.fetch = async () =>
     Response.json({ href: 'https://wrong.example', checkoutSessionId: session })
   assert.equal((await post(order)).status, 503)
