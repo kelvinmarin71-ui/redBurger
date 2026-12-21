@@ -8,15 +8,17 @@ import {
   type KitchenTicket,
 } from './kitchen.js'
 
-export function settings(requireVercelBlob = true) {
+type MerchantTax = { id: string; name: string; rate: number }
+
+export function settings(requireVercelBlob = true, matchedTax?: MerchantTax) {
   const {
     CLOVER_ENVIRONMENT: mode = 'sandbox',
     CLOVER_MERCHANT_ID: merchant,
     CLOVER_PRIVATE_KEY: key,
     CLOVER_WEBHOOK_SECRET: secret,
     SITE_ORIGIN: origin,
-    CLOVER_TAX_ID: id,
-    CLOVER_TAX_NAME: name,
+    CLOVER_TAX_ID: id = matchedTax?.id,
+    CLOVER_TAX_NAME: name = matchedTax?.name,
     CLOVER_TAX_PERCENT: percent,
     BLOB_READ_WRITE_TOKEN: token,
   } = process.env
@@ -37,6 +39,7 @@ export function settings(requireVercelBlob = true) {
   )
     return
   const rate = Math.round(Number(percent) * 100000)
+  if (matchedTax && matchedTax.rate !== rate) return
   if (rate > 10000000 || (rate && (!id || !name))) return
   const api =
     mode === 'production'
@@ -169,8 +172,11 @@ const reply = (data: unknown, status = 200) =>
 const invalid = () => reply({ error: 'invalid' }, 400)
 const unavailable = () => reply({ error: 'unavailable' }, 503)
 
-export async function checkout(request: Request, store = receipts) {
-  const config = settings(store === receipts)
+export async function checkout(
+  request: Request,
+  store = receipts,
+  config = settings(store === receipts),
+) {
   if (request.method === 'GET')
     return reply({
       available: !!config,
