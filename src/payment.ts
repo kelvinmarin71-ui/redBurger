@@ -1,0 +1,293 @@
+import { copy, language, tr } from './language'
+import { getDish } from './menu'
+import { icon } from './icons'
+
+export const policy = copy(
+  'No refunds after payment.',
+  'No se hacen reembolsos después del pago.',
+)
+
+export const paymentDialog = `
+  <dialog id="review" aria-labelledby="review-title">
+    <form id="payment-form" method="dialog">
+      <div class="payment-heading">
+        <h2 id="review-title" tabindex="-1" autofocus>${copy('Payment', 'Pago')}</h2>
+        <button type="button" id="edit-order">${icon('left')} ${copy('Back to order', 'Volver al pedido')}</button>
+      </div>
+      <div id="ticket"></div>
+      <p id="review-note"></p>
+      <div class="payment-contact">
+        <label>${copy('First name', 'Nombre')}
+          <input required name="firstName" autocomplete="given-name" maxlength="60" pattern=".*\\S.*">
+        </label>
+        <label>${copy('Last name', 'Apellido')}
+          <input required name="lastName" autocomplete="family-name" maxlength="60" pattern=".*\\S.*">
+        </label>
+        <label>${copy('Email for receipt', 'Correo para el recibo')}
+          <input required name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+\\..+">
+        </label>
+      </div>
+      <p class="payment-hint">${copy('Review taxes and the final total on Clover before paying.', 'Revisa los impuestos y el total en Clover antes de pagar.')}</p>
+      <p class="payment-hint" id="kitchen-email" hidden>${copy('After payment, we’ll email your order details to the kitchen.', 'Después del pago, enviaremos los detalles de tu pedido por correo electrónico a la cocina.')}</p>
+      <label class="payment-policy">
+        <input type="checkbox" id="accept-policy" required>
+        <span><strong>${policy}</strong> ${copy('I understand and agree.', 'Entiendo y acepto.')}</span>
+      </label>
+      <p role="status" id="payment-info"></p>
+      <button class="button red" id="pay" disabled>${icon('lock')} ${copy('Pay with Clover', 'Pagar con Clover')}</button>
+    </form>
+  </dialog>`
+
+const key = 'rz-checkout'
+const result = new URLSearchParams(location.search).get('checkout')
+if (result) history.replaceState(null, '', '/#order')
+
+interface Attempt {
+  ref: string
+  items: string
+  notes: string
+  verifying: boolean
+  sandbox: boolean
+}
+
+async function request(body?: object) {
+  const response = await fetch('/api/clover', {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) throw new Error(String(response.status))
+  return response.json()
+}
+
+export function bindPayment(
+  cart: Map<string, number>,
+  notes: HTMLTextAreaElement,
+  drawCart: () => void,
+) {
+  const dialog = document.querySelector<HTMLDialogElement>('#review')!
+  const form = document.querySelector<HTMLFormElement>('#payment-form')!
+  const pay = document.querySelector<HTMLButtonElement>('#pay')!
+  const accept = document.querySelector<HTMLInputElement>('#accept-policy')!
+  const info = document.querySelector<HTMLElement>('#payment-info')!
+  const kitchenEmail = document.querySelector<HTMLElement>('#kitchen-email')!
+  const notice = document.querySelector<HTMLElement>('#payment-result')!
+  const checkout = document.querySelector<HTMLButtonElement>('#checkout')!
+  const refresh = document.querySelector<HTMLButtonElement>('#refresh-payment')!
+  const unavailable = () =>
+    tr(
+      'Online payment is currently unavailable. Your cart is saved.',
+      'El pago en línea no está disponible en este momento. Conservamos tu pedido.',
+    )
+  let attempt: Attempt | undefined
+  let version = 0
+  let ready = false,
+    busy = false,
+    sandbox = false
+
+  function showStatus(en: string, es: string) {
+    notice.hidden = false
+    notice.querySelector('p')!.innerHTML = copy(en, es)
+  }
+
+  function save(next?: Attempt) {
+    if (next) sessionStorage.setItem(key, JSON.stringify(next))
+    else sessionStorage.removeItem(key)
+    attempt = next
+  }
+
+  // Ignore the query string as proof of payment. Only the server can confirm
+  // that the webhook for this browser's checkout session was approved.
+  async function verify(returned = true) {
+    const current = attempt
+    if (!current) return
+    checkout.disabled = refresh.disabled = true
+    refresh.hidden = true
+    showStatus(
+      'Checking payment with Clover…',
+      'Verificando el pago con Clover…',
+    )
+    for (const delay of returned ? [0, 1200, 2500, 4500] : [0]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      let paid = false
+      try {
+        paid =
+          (await request({ action: 'status', ref: current.ref })).paid === true
+      } catch {
+        break
+      }
+      if (!paid) continue
+      if (JSON.stringify([...cart]) === current.items) {
+        cart.clear()
+        try {
+          if (localStorage.getItem('rz-pickup') === current.items)
+            localStorage.removeItem('rz-pickup')
+        } catch {
+          /* Browser storage may be disabled. */
+        }
+        drawCart()
+      }
+      save()
+      checkout.disabled = false
+      if (current.sandbox)
+        showStatus(
+          'Test payment confirmed. No money was charged.',
+          'Pago de prueba confirmado. No se realizó ningún cobro.',
+        )
+      else
+        showStatus(
+          `Payment confirmed. Pickup #${current.ref.slice(0, 8).toUpperCase()}. Show your Clover receipt at the truck.`,
+          `Pago confirmado. Retiro #${current.ref.slice(0, 8).toUpperCase()}. Muestra tu recibo de Clover en el camión.`,
+        )
+      return
+    }
+    showStatus(
+      'Payment is still unconfirmed. Check your receipt or ask the truck before paying again.',
+      'El pago sigue sin confirmarse. Revisa tu recibo o consulta con el camión antes de volver a pagar.',
+    )
+    refresh.hidden = refresh.disabled = false
+    checkout.disabled = false
+  }
+  refresh.onclick = () => verify()
+  window.addEventListener('pageshow', (event) => {
+    // Back from a hosted checkout can restore a frozen page, bypassing startup.
+    if (event.persisted && attempt) location.reload()
+  })
+  try {
+    attempt = JSON.parse(sessionStorage.getItem(key) || 'null') ?? undefined
+    if (attempt && JSON.stringify([...cart]) === attempt.items)
+      notes.value = attempt.notes
+    if (attempt && (result === 'return' || attempt.verifying)) {
+      save({ ...attempt, verifying: true })
+      void verify()
+    } else if (result === 'return') {
+      showStatus(
+        'Check your Clover receipt to confirm payment before ordering again.',
+        'Revisa tu recibo de Clover para confirmar el pago antes de volver a pedir.',
+      )
+    } else if (result === 'failed' || result === 'cancelled') {
+      save()
+      showStatus(
+        'Checkout was not completed. You can review your order and try again.',
+        'El pago no se completó. Puedes revisar tu pedido e intentarlo de nuevo.',
+      )
+    } else if (attempt) {
+      void verify(false)
+    }
+  } catch {
+    /* The checkout step checks session storage before redirecting. */
+  }
+
+  function updateButton() {
+    pay.disabled = !ready || busy || !accept.checked
+  }
+  accept.onchange = updateButton
+  document.querySelector<HTMLButtonElement>('#edit-order')!.onclick = () =>
+    dialog.close()
+  dialog.onclick = (event) => {
+    if (event.target === dialog) dialog.close()
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    if (pay.disabled || !accept.checked || !cart.size) return
+    busy = true
+    updateButton()
+    info.textContent = tr(
+      'Opening secure checkout…',
+      'Abriendo el pago seguro…',
+    )
+    const currentVersion = version
+    const items = [...cart]
+    try {
+      const data = await request({
+        ...Object.fromEntries(new FormData(form)),
+        items,
+        notes: notes.value.trim(),
+        language,
+        accepted: accept.checked,
+        subtotal: items.reduce(
+          (total, [id, qty]) =>
+            total + Math.round(getDish(id).price * 100) * qty,
+          0,
+        ),
+      })
+      if (
+        currentVersion !== version ||
+        !accept.checked ||
+        !dialog.open ||
+        JSON.stringify([...cart]) !== JSON.stringify(items)
+      )
+        return
+      const url = new URL(data.url)
+      if (
+        url.protocol !== 'https:' ||
+        !url.hostname.endsWith('.clover.com') ||
+        !/^[a-f0-9]{64}$/.test(data.ref)
+      )
+        throw new Error()
+      save({
+        ref: data.ref,
+        items: JSON.stringify(items),
+        notes: notes.value,
+        sandbox,
+        verifying: false,
+      })
+      checkout.disabled = true
+      dialog.close()
+      location.assign(url.href)
+    } catch (error) {
+      info.textContent =
+        error instanceof Error && error.message === '400'
+          ? tr(
+              'Check your contact details and quantities. If prices changed, reload to review your order.',
+              'Verifica tus datos y las cantidades. Si cambiaron los precios, recarga la página para revisar tu pedido.',
+            )
+          : unavailable()
+    } finally {
+      busy = false
+      updateButton()
+    }
+  }
+
+  return async function showPayment() {
+    if (attempt && !refresh.hidden) {
+      const proceed = window.confirm(
+        tr(
+          'Your last payment is unconfirmed. Have you checked that you were not charged?',
+          'Tu último pago sigue sin confirmarse. ¿Verificaste que no se realizó el cobro?',
+        ),
+      )
+      if (!proceed) return
+    }
+    const currentVersion = ++version
+    kitchenEmail.hidden = true
+    accept.checked = ready = false
+    updateButton()
+    info.textContent = tr(
+      'Checking availability…',
+      'Verificando disponibilidad…',
+    )
+    dialog.showModal()
+    dialog.scrollTop = 0
+    try {
+      const config = await request()
+      if (version !== currentVersion) return
+      if (config.available !== true) throw new Error()
+      sandbox = config.sandbox === true
+      kitchenEmail.hidden = config.kitchenEmail !== true
+      info.textContent = sandbox
+        ? tr(
+            'Test mode · No real charges',
+            'Modo de prueba · Sin cobros reales',
+          )
+        : ''
+      ready = true
+      updateButton()
+    } catch {
+      info.textContent = unavailable()
+    }
+  }
+}

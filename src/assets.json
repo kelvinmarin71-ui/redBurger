@@ -1,0 +1,234 @@
+{
+  "anchors": {
+    "frame": [
+      0.34780157835400227,
+      0.16910935738444194,
+      0.42559188275084553,
+      0.39120631341600903
+    ],
+    "opening": [
+      0.37204058624577224,
+      0.2266065388951522,
+      0.37936865839909806,
+      0.30101465614430667
+    ],
+    "wheels": [
+      [
+        0.161217587373168,
+        0.8432919954904171
+      ],
+      [
+        0.7311161217587373,
+        0.8432919954904171
+      ]
+    ],
+    "ground": 0.9875986471251409,
+    "tireRadius": 0.07215332581736189,
+    "shutterTravel": 1,
+    "chefBaseline": 1.05,
+    "plateCenter": [
+      0.3413078149920255,
+      0.7001594896331739
+    ],
+    "counter": [
+      0.3573844419391206,
+      0.5276211950394588,
+      0.4120631341600902,
+      0.029312288613303268
+    ],
+    "rearMenu": [
+      0.145,
+      0.205,
+      0.71,
+      0.66
+    ]
+  },
+  "inventory": {
+    "logo": {
+      "file": "assets/logo.webp",
+      "width": 230,
+      "height": 150,
+      "hasAlpha": true
+    },
+    "street": {
+      "file": "assets/street.webp",
+      "width": 1672,
+      "height": 941,
+      "hasAlpha": false
+    },
+    "serving": {
+      "file": "assets/serving.webp",
+      "width": 1254,
+      "height": 1254,
+      "hasAlpha": true
+    },
+    "burger": {
+      "file": "assets/burger.webp",
+      "width": 385,
+      "height": 260,
+      "hasAlpha": true
+    },
+    "grill": {
+      "file": "assets/grill.webp",
+      "width": 558,
+      "height": 237,
+      "hasAlpha": true
+    },
+    "choripan": {
+      "file": "assets/choripan.webp",
+      "width": 524,
+      "height": 252,
+      "hasAlpha": true
+    },
+    "pepito": {
+      "file": "assets/pepito.webp",
+      "width": 556,
+      "height": 242,
+      "hasAlpha": true
+    },
+    "skewers": {
+      "file": "assets/skewers.webp",
+      "width": 618,
+      "height": 254,
+      "hasAlpha": true
+    },
+    "cheese": {
+      "file": "assets/cheese.webp",
+      "width": 494,
+      "height": 245,
+      "hasAlpha": true
+    },
+    "tenders": {
+      "file": "assets/tenders.webp",
+      "width": 619,
+      "height": 244,
+      "hasAlpha": true
+    },
+    "chickenfries": {
+      "file": "assets/chickenfries.webp",
+      "width": 622,
+      "height": 230,
+      "hasAlpha": true
+    },
+    "steak": {
+      "file": "assets/steak.webp",
+      "width": 614,
+      "height": 233,
+      "hasAlpha": true
+    },
+    "chicken": {
+      "file": "assets/chicken.webp",
+      "width": 614,
+      "height": 231,
+      "hasAlpha": true
+    },
+    "chorizo": {
+      "file": "assets/chorizo.webp",
+      "width": 624,
+      "height": 240,
+      "hasAlpha": true
+    },
+    "potatoes": {
+      "file": "assets/potatoes.webp",
+      "width": 649,
+      "height": 238,
+      "hasAlpha": true
+    },
+    "regular": {
+      "file": "assets/regular.webp",
+      "width": 900,
+      "height": 391,
+      "hasAlpha": true
+    },
+    "fries": {
+      "file": "assets/fries.webp",
+      "width": 900,
+      "height": 405,
+      "hasAlpha": true
+    },
+    "duo": {
+      "file": "assets/duo.webp",
+      "width": 900,
+      "height": 490,
+      "hasAlpha": true
+    },
+    "hotdog": {
+      "file": "assets/hotdog.webp",
+      "width": 900,
+      "height": 441,
+      "hasAlpha": true
+    },
+    "platter-skewers": {
+      "file": "assets/platter-skewers.webp",
+      "width": 732,
+      "height": 371,
+      "hasAlpha": true
+    },
+    "platter-grill": {
+      "file": "assets/platter-grill.webp",
+      "width": 652,
+      "height": 454,
+      "hasAlpha": true
+    },
+    "platter-double": {
+      "file": "assets/platter-double.webp",
+      "width": 732,
+      "height": 423,
+      "hasAlpha": true
+    },
+    "platter-family": {
+      "file": "assets/platter-family.webp",
+      "width": 772,
+      "height": 455,
+      "hasAlpha": true
+    },
+    "truck": {
+      "file": "assets/truck.webp",
+      "width": 1774,
+      "height": 887,
+      "hasAlpha": true
+    },
+    "kitchen": {
+      "file": "assets/kitchen.webp",
+      "width": 1536,
+      "height": 1024,
+      "hasAlpha": false
+    },
+    "wrap": {
+      "file": "assets/wrap.webp",
+      "width": 1672,
+      "height": 941,
+      "hasAlpha": false
+    },
+    "rear": {
+      "file": "assets/rear.webp",
+      "width": 1672,
+      "height": 941,
+      "hasAlpha": false
+    },
+    "frame": {
+      "file": "assets/frame.webp",
+      "width": 755,
+      "height": 347,
+      "hasAlpha": true
+    },
+    "shutter": {
+      "file": "assets/shutter.webp",
+      "width": 673,
+      "height": 267,
+      "hasAlpha": true
+    },
+    "wheel0": {
+      "file": "assets/wheel0.webp",
+      "width": 236,
+      "height": 236,
+      "hasAlpha": true
+    },
+    "wheel1": {
+      "file": "assets/wheel1.webp",
+      "width": 236,
+      "height": 236,
+      "hasAlpha": true
+    }
+  }
+}
