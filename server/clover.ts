@@ -20,11 +20,13 @@ export function settings(requireVercelBlob = true) {
     CLOVER_TAX_PERCENT: percent,
     BLOB_READ_WRITE_TOKEN: token,
   } = process.env
+  // Explicit opt-in for pickup when the truck checks Clover in person.
+  // Missing webhook credentials alone must never switch modes.
+  const receiptOnly = process.env.CLOVER_RECEIPT_PICKUP === 'true'
   if (
     !merchant ||
     !key ||
-    !secret ||
-    (requireVercelBlob && !token) ||
+    (!receiptOnly && (!secret || (requireVercelBlob && !token))) ||
     !origin ||
     !URL.canParse(origin) ||
     new URL(origin).origin !== origin ||
@@ -42,6 +44,7 @@ export function settings(requireVercelBlob = true) {
       : 'https://apisandbox.dev.clover.com'
   return {
     mode,
+    receiptOnly,
     merchant,
     key,
     secret,
@@ -121,7 +124,8 @@ function checkoutBody(input: Record<string, unknown>, config: Config) {
       email: email.trim(),
     },
     shoppingCart: { lineItems },
-    redirectUrls: {
+    // Leave the customer on Clover's receipt page for in-person checks.
+    redirectUrls: config.receiptOnly ? undefined : {
       success: redirect('return'),
       failure: redirect('failed'),
       cancel: redirect('cancelled'),
@@ -133,6 +137,7 @@ function checkoutBody(input: Record<string, unknown>, config: Config) {
 // Keep a single anonymous marker per approved session. Browser redirects
 // never mark an order paid, and later declines cannot overwrite an approval.
 function reference(config: Config, session: string) {
+  if (!config.secret) throw new Error('Missing webhook secret')
   return createHmac('sha256', config.secret)
     .update(JSON.stringify([config.mode, config.merchant, session]))
     .digest('hex')
@@ -170,7 +175,8 @@ export async function checkout(request: Request, store = receipts) {
     return reply({
       available: !!config,
       sandbox: config?.mode === 'sandbox',
-      kitchenEmail: !!config && !!mailSettings(),
+      kitchenEmail: !!config && !config.receiptOnly && !!mailSettings(),
+      receiptOnly: config?.receiptOnly ?? false,
     })
   if (request.method !== 'POST') return reply({}, 405)
   if (!config) return unavailable()
@@ -188,10 +194,13 @@ export async function checkout(request: Request, store = receipts) {
   if (!input || typeof input !== 'object') return invalid()
   try {
     if (input.action === 'status') {
+      if (config.receiptOnly) return reply({ paid: false, receiptOnly: true })
       if (typeof input.ref !== 'string' || !/^[0-9a-f]{64}$/.test(input.ref))
         return invalid()
       return reply({ paid: await store.approved(input.ref) })
     }
+    // Require a current checkout screen that disclosed the pickup process.
+    if (config.receiptOnly !== (input.receiptOnly === true)) return invalid()
     const order = checkoutBody(input, config)
     if (!order) return invalid()
     const response = await fetch(
@@ -225,6 +234,7 @@ export async function checkout(request: Request, store = receipts) {
       !shortText(checkoutSessionId, 128)
     )
       return unavailable()
+    if (config.receiptOnly) return reply({ url: url.href, receiptOnly: true })
     const ref = reference(config, checkoutSessionId)
     if (mailSettings()) await store.saveTicket(ref, order.ticket)
     return reply({ url: url.href, ref })
@@ -236,7 +246,7 @@ export async function checkout(request: Request, store = receipts) {
 export async function webhook(request: Request, store = receipts) {
   if (request.method !== 'POST') return reply({}, 405)
   const config = settings(store === receipts)
-  if (!config) return unavailable()
+  if (!config || !config.secret || config.receiptOnly) return unavailable()
   const parts = request.headers.get('clover-signature')?.split(/,\s*/) ?? []
   const timestamp = parts.find((p) => p.startsWith('t='))?.slice(2)
   const signature = parts.find((p) => p.startsWith('v1='))?.slice(3)
