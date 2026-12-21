@@ -1,0 +1,31 @@
+{
+  "name": "foodtruc",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node tests/hero.mjs && node tests/grills.mjs && node tests/categories.mjs && node tests/order.mjs && node tests/language.mjs && node tests/payment.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "frames": "node tests/frames.mjs",
+    "assets": "node scripts/assets.mjs",
+    "turn-preview": "node tests/turn-preview.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource/bangers": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/kalam": "^5.3.1",
+    "@vercel/blob": "^3.0.0",
+    "gsap": "^3.15.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "private": true
+}
