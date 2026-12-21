@@ -71,11 +71,11 @@ app.innerHTML = `
       <a href="https://www.google.com/maps/dir/?api=1&amp;destination=19090%20Marsh%20Ln%2C%20Dallas%2C%20TX%2075287" target="_blank" rel="noopener noreferrer">
         ${icon('pin')}<span><strong>${copy('Get directions', 'Cómo llegar')}</strong>19090 Marsh Ln, Dallas, TX 75287</span>
       </a>
-      <a href="tel:+19723633180">
-        ${icon('phone')}<span><strong>${copy('Call us', 'Llámanos')}</strong>(972) 363-3180</span>
+      <a href="tel:+19453405040">
+        ${icon('phone')}<span><strong>${copy('Call us', 'Llámanos')}</strong>(945) 340-5040</span>
       </a>
-      <a href="https://www.instagram.com/redzonesushi/" target="_blank" rel="noopener noreferrer">
-        ${icon('instagram')}<span><strong>Instagram</strong>@redzonesushi</span>
+      <a href="https://www.instagram.com/redzoneburger/" target="_blank" rel="noopener noreferrer">
+        ${icon('instagram')}<span><strong>Instagram</strong>@redzoneburger</span>
       </a>
     </address>
     <div class="actions"><a class="button red" href="#menu">${copy('See Full Menu', 'Ver menú completo')} ${icon('arrow')}</a><button class="button replay">${copy('Replay Intro', 'Repetir introducción')} ${icon('replay')}</button></div>
