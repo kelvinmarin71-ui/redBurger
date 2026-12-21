@@ -1,0 +1,10 @@
+[build]
+  command = "npm run build && npm install --prefix netlify --no-save --ignore-scripts --no-audit --no-fund @netlify/blobs@11.1.15"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  node_bundler = "esbuild"
