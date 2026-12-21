@@ -87,13 +87,13 @@ try {
   )
   assert.equal(
     await contact.getByRole('link', { name: /Llámanos/ }).getAttribute('href'),
-    'tel:+19723633180',
+    'tel:+19453405040',
   )
   assert.equal(
     await contact
-      .getByRole('link', { name: /@redzonesushi/ })
+      .getByRole('link', { name: /@redzoneburger/ })
       .getAttribute('href'),
-    'https://www.instagram.com/redzonesushi/',
+    'https://www.instagram.com/redzoneburger/',
   )
   await direct.locator('#language-switch').click()
   assert(
