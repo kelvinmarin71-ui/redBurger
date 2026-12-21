@@ -8,7 +8,7 @@ import {
   type KitchenTicket,
 } from './kitchen.js'
 
-export function settings() {
+export function settings(requireVercelBlob = true) {
   const {
     CLOVER_ENVIRONMENT: mode = 'sandbox',
     CLOVER_MERCHANT_ID: merchant,
@@ -24,7 +24,7 @@ export function settings() {
     !merchant ||
     !key ||
     !secret ||
-    !token ||
+    (requireVercelBlob && !token) ||
     !origin ||
     !URL.canParse(origin) ||
     new URL(origin).origin !== origin ||
@@ -165,7 +165,7 @@ const invalid = () => reply({ error: 'invalid' }, 400)
 const unavailable = () => reply({ error: 'unavailable' }, 503)
 
 export async function checkout(request: Request, store = receipts) {
-  const config = settings()
+  const config = settings(store === receipts)
   if (request.method === 'GET')
     return reply({
       available: !!config,
@@ -235,7 +235,7 @@ export async function checkout(request: Request, store = receipts) {
 
 export async function webhook(request: Request, store = receipts) {
   if (request.method !== 'POST') return reply({}, 405)
-  const config = settings()
+  const config = settings(store === receipts)
   if (!config) return unavailable()
   const parts = request.headers.get('clover-signature')?.split(/,\s*/) ?? []
   const timestamp = parts.find((p) => p.startsWith('t='))?.slice(2)
