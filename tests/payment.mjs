@@ -1,0 +1,334 @@
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { mock } from 'node:test'
+import { preview, runnerImport } from 'vite'
+import { chromium } from 'playwright'
+
+const {
+  module: { checkout, webhook },
+} = await runnerImport('./server/clover.ts')
+const origin = 'https://food.example'
+const merchant = 'TESTMERCHANT'
+const secret = 'test-only'
+const session = '83dc3a05-a38a-406e-a983-dcdc9cfac4fe'
+const href = 'https://checkout.clover.com/test'
+const markers = new Set()
+const pending = new Map()
+const store = {
+  async saveTicket(ref, ticket) {
+    pending.set(ref, ticket)
+  },
+  async readTicket(ref) {
+    return pending.get(ref)
+  },
+  async removeTicket(ref) {
+    pending.delete(ref)
+  },
+  async approved(ref) {
+    return markers.has(ref)
+  },
+  async markPaid(ref) {
+    markers.add(ref)
+  },
+}
+const post = (data, source = origin) =>
+  checkout(
+    new Request(origin + '/api/clover', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: source },
+      body: JSON.stringify(data),
+    }),
+    store,
+  )
+const order = {
+  items: [['burger', 2]],
+  notes: 'No onion',
+  accepted: true,
+  firstName: 'Test',
+  lastName: 'Guest',
+  email: 'guest@example.com',
+  subtotal: 3600,
+}
+const notify = (
+  changes = {},
+  key = secret,
+  time = Math.floor(Date.now() / 1000),
+) => {
+  const body = JSON.stringify({
+    merchantId: merchant,
+    type: 'PAYMENT',
+    status: 'APPROVED',
+    data: session,
+    ...changes,
+  })
+  const hash = createHmac('sha256', key)
+    .update(time + '.' + body)
+    .digest('hex')
+  return webhook(
+    new Request(origin + '/api/clover-webhook', {
+      method: 'POST',
+      headers: { 'clover-signature': 't=' + time + ',v1=' + hash },
+      body,
+    }),
+    store,
+  )
+}
+Object.assign(process.env, {
+  RESEND_API_KEY: 'test-mail-key',
+  RESEND_FROM_EMAIL: 'orders@food.example',
+  ORDER_NOTIFICATION_EMAIL: 'kitchen@food.example',
+  CLOVER_ENVIRONMENT: 'sandbox',
+  CLOVER_PRIVATE_KEY: 'test-key',
+  CLOVER_MERCHANT_ID: merchant,
+  CLOVER_WEBHOOK_SECRET: secret,
+  SITE_ORIGIN: origin,
+  CLOVER_TAX_NAME: 'Local',
+  CLOVER_TAX_PERCENT: '7.45',
+  BLOB_READ_WRITE_TOKEN: 'test-storage',
+})
+delete process.env.CLOVER_TAX_ID
+assert.equal((await post(order)).status, 503)
+process.env.CLOVER_TAX_ID = 'tax'
+assert.equal((await post(order, 'https://wrong.example')).status, 403)
+for (const invalid of [
+  { items: [] },
+  { items: [['burger', -2]] },
+  { items: [['burger', 2.1]] },
+  { items: [['unknown', 2]] },
+  {
+    items: [
+      ['burger', 1],
+      ['burger', 1],
+    ],
+  },
+  { subtotal: 1 },
+  { accepted: false },
+  { email: 'invalid' },
+  { notes: 'x'.repeat(301) },
+])
+  assert.equal((await post({ ...order, ...invalid })).status, 400)
+const network = globalThis.fetch
+let sent
+const emails = []
+let mailStatus = 200
+try {
+  globalThis.fetch = async (url, init) => {
+    if (url === 'https://api.resend.com/emails') {
+      emails.push({ headers: init.headers, body: JSON.parse(init.body) })
+      return Response.json(mailStatus === 200 ? { id: 'email-id' } : {}, {
+        status: mailStatus,
+      })
+    }
+    sent = { url, headers: init.headers, body: JSON.parse(init.body) }
+    return Response.json({ href, checkoutSessionId: session })
+  }
+  const { ref, url } = await (await post({ ...order, price: 1 })).json()
+  assert.equal(url, href)
+  assert.equal(emails.length, 0)
+  assert.equal(pending.size, 1)
+  assert(!JSON.stringify(pending.get(ref)).includes(order.email))
+  assert.equal(
+    sent.url,
+    'https://apisandbox.dev.clover.com/invoicingcheckoutservice/v1/checkouts',
+  )
+  assert.equal(sent.headers.Authorization, 'Bearer test-key')
+  assert.equal(sent.headers['X-Clover-Merchant-Id'], merchant)
+  assert.equal(sent.body.redirectUrls.success, origin + '/?checkout=return')
+  assert.deepEqual(sent.body.shoppingCart.lineItems, [
+    {
+      price: 1800,
+      unitQty: 2,
+      name: 'Triple-Protein Grilled Burger',
+      note: 'Pickup / Retiro: No onion',
+      taxRates: [{ name: 'Local', rate: 745000, id: 'tax' }],
+    },
+  ])
+  const status = async () =>
+    (await (await post({ action: 'status', ref })).json()).paid
+  assert.equal((await notify({}, 'wrong')).status, 401)
+  assert.equal((await notify({}, secret, 1700000000)).status, 401)
+  assert.equal((await notify({ merchantId: 'other' })).status, 403)
+  await notify({ status: 'DECLINED' })
+  await notify({ data: 'other-session' })
+  assert.equal(await status(), false)
+  assert.equal(emails.length, 0)
+  await notify()
+  await notify()
+  await notify({ status: 'DECLINED' })
+  assert.equal(await status(), true)
+  assert.equal(markers.size, 2)
+  assert.equal(emails.length, 1)
+  assert.equal(pending.size, 0)
+  assert.equal(emails[0].headers.Authorization, 'Bearer test-mail-key')
+  assert.equal(emails[0].headers['Idempotency-Key'], 'kitchen/' + ref)
+  assert.deepEqual(emails[0].body.to, ['kitchen@food.example'])
+  assert.match(emails[0].body.subject, /TEST/)
+  assert.match(
+    emails[0].body.text,
+    /2 × Hamburguesa parrillera triple .*\$36\.00/,
+  )
+  assert.match(emails[0].body.text, /Test Guest/)
+  assert.match(emails[0].body.text, /No onion/)
+  assert(!JSON.stringify(emails[0].body).includes(order.email))
+
+  process.env.CLOVER_ENVIRONMENT = 'production'
+  const next = await (
+    await post({
+      ...order,
+      language: 'es',
+      notes: '<b>Sin cebolla</b>',
+      items: [
+        ['hotdog', 1],
+        ['burger', 2],
+      ],
+      subtotal: 4600,
+      to: 'wrong@example.com',
+    })
+  ).json()
+  assert.equal(emails.length, 1)
+  mailStatus = 403
+  const log = mock.method(console, 'error', () => {})
+  try {
+    assert.equal((await notify()).status, 503)
+    assert.deepEqual(log.mock.calls[0].arguments, [
+      'Kitchen notification failed for order',
+      next.ref.slice(0, 8),
+    ])
+  } finally {
+    log.mock.restore()
+  }
+  assert.equal(
+    (await (await post({ action: 'status', ref: next.ref })).json()).paid,
+    true,
+  )
+  assert(pending.has(next.ref))
+  mailStatus = 200
+  assert.equal((await notify()).status, 200)
+  assert.equal(emails.length, 3)
+  assert.deepEqual(emails[1], emails[2])
+  assert.deepEqual(emails[2].body.to, ['kitchen@food.example'])
+  assert.doesNotMatch(emails[2].body.subject, /TEST/)
+  assert.match(emails[2].body.html, /&lt;b&gt;Sin cebolla&lt;\/b&gt;/)
+  assert.match(emails[2].body.text, /1 × Perro Parrillero/)
+  assert.match(emails[2].body.text, /\$46\.00/)
+  assert.equal(pending.size, 0)
+  delete process.env.RESEND_API_KEY
+  assert.equal((await post(order)).status, 200)
+  assert.equal(pending.size, 0)
+  globalThis.fetch = async () =>
+    Response.json({ href: 'https://wrong.example', checkoutSessionId: session })
+  assert.equal((await post(order)).status, 503)
+} finally {
+  globalThis.fetch = network
+}
+
+const server = await preview({
+  preview: { port: 4193, host: '127.0.0.1', strictPort: true },
+})
+const base = server.resolvedUrls.local[0]
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || 'chrome',
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 320, height: 568 } })
+  page.setDefaultTimeout(4500)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(base + '#order')
+  await page.click('[data-language="es"]')
+  await page.click('[data-add="burger"]')
+  await page.fill('#notes', 'Sin cebolla')
+  await page.click('#checkout')
+  await page.getByText(/El pago en línea no está disponible/).waitFor()
+  assert(await page.isHidden('#kitchen-email'))
+  assert.match(
+    await page.locator('.payment-policy').innerText(),
+    /No se hacen reembolsos/,
+  )
+  assert(
+    await page
+      .locator('#review')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  )
+  await page.check('#accept-policy')
+  assert(await page.isDisabled('#pay'))
+  await page.click('#edit-order')
+  let submitted = [],
+    paid = false,
+    attempts = 0
+  await page.route('**/api/clover', async (route) => {
+    const data = route.request().postDataJSON()
+    if (!data)
+      return route.fulfill({
+        json: { available: true, sandbox: true, kitchenEmail: true },
+      })
+    if (data.action === 'status') {
+      attempts++
+      return route.fulfill({ json: { paid } })
+    }
+    submitted.push(data)
+    await new Promise((r) => setTimeout(r, 100))
+    await route.fulfill({ json: { url: href, ref: 'a'.repeat(64) } })
+  })
+  await page.route(href, (route) =>
+    route.fulfill({ contentType: 'text/html', body: 'Mock checkout' }),
+  )
+  await page.click('#checkout')
+  await page.locator('#kitchen-email').waitFor()
+  assert.match(await page.locator('#kitchen-email').innerText(), /a la cocina/)
+  await page.click('#edit-order')
+  await page.click('#language-switch')
+  async function pay() {
+    await page.click('#checkout')
+    await page.getByText(/Test mode/).waitFor()
+    assert.match(
+      await page.locator('#kitchen-email').innerText(),
+      /to the kitchen/,
+    )
+    assert.match(
+      await page.locator('.payment-policy').innerText(),
+      /No refunds after payment/,
+    )
+    assert(await page.isDisabled('#pay'))
+    await page.fill('[name="firstName"]', 'Test')
+    await page.fill('[name="lastName"]', 'Guest')
+    await page.fill('[name="email"]', 'guest@example.com')
+    await page.check('#accept-policy')
+    await page.locator('#pay').evaluate((el) => {
+      el.click()
+      el.click()
+    })
+    await page.waitForURL(href)
+  }
+  await pay()
+  assert.equal(submitted.length, 1)
+  assert.equal(submitted[0].subtotal, 1800)
+  assert.equal(submitted[0].notes, 'Sin cebolla')
+  assert.equal(submitted[0].accepted, true)
+  await page.goto(base + '?checkout=cancelled')
+  assert.equal(await page.locator('#notes').inputValue(), 'Sin cebolla')
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  await pay()
+  await page.goto(base + '?checkout=return')
+  await page.getByText(/Checking payment/).waitFor()
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  assert(await page.isDisabled('#checkout'))
+  paid = true
+  await page.getByText(/Test payment confirmed/).waitFor()
+  assert(attempts > 0)
+  assert.equal(await page.locator('.summary strong').innerText(), '$0.00')
+  await page.click('[data-add="burger"]')
+  await page.goto(base + '?checkout=return')
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  assert.match(
+    await page.locator('#payment-result').innerText(),
+    /Check your Clover receipt/,
+  )
+  assert.deepEqual(errors, [])
+  console.log(
+    'Clover mock checkout, taxes, signed approvals, Resend kitchen notifications, recovery, bilingual disclosure, cancellation and payment return passed.',
+  )
+} finally {
+  await browser.close()
+  server.httpServer.close()
+}
