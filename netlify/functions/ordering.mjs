@@ -31,19 +31,21 @@ export default async function ordering(request) {
   const url = new URL(request.url)
   const clover = settings(false)
   const mail = mailSettings()
-  const available = !!clover && !!mail && url.origin === clover.origin &&
-    (clover.mode === 'sandbox' || !mail.from.toLowerCase().endsWith('@resend.dev'))
+  const available = !!clover && url.origin === clover.origin &&
+    (clover.receiptOnly || (!!mail &&
+      (clover.mode === 'sandbox' || !mail.from.toLowerCase().endsWith('@resend.dev'))))
+  const kitchenEmail = available && !clover.receiptOnly && !!mail
   const headers = { 'Cache-Control': 'no-store' }
   if (url.pathname === '/api/clover' && request.method === 'GET') {
     return Response.json({
       available,
       sandbox: process.env.CLOVER_ENVIRONMENT !== 'production',
-      kitchenEmail: available,
+      kitchenEmail,
+      receiptOnly: available && clover.receiptOnly,
     }, { headers })
   }
   if (url.pathname === '/api/clover-webhook') {
-    // Always process signed approvals for outstanding sessions, even if
-    // new checkouts are paused due to a missing email setting.
+    // Only the signed callback can mark a session paid.
     return webhook(request, receipts())
   }
   if (url.pathname !== '/api/clover') return new Response(null, { status: 404 })
