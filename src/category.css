@@ -536,3 +536,29 @@
 html[lang='es'] .category-view .plate-name + h3 {
   display: none;
 }
+.category-view .drinks .dishes {
+  grid-auto-rows: minmax(10em, 1fr);
+}
+.category-view .drinks article h3 {
+  font: 700 1.35em/1.1 var(--display);
+  color: #fff8e6;
+  margin-bottom: 0;
+}
+@media (max-width: 940px), (max-aspect-ratio: 1/1) {
+  .category-view .drinks .category-tax {
+    display: block;
+    color: #dfc5a8;
+    font-size: 0.95em;
+  }
+}
+@media (min-width: 941px) and (min-aspect-ratio: 1/1) {
+  .category-view .drinks .dishes {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .category-view .drinks article {
+    grid-column: span 2;
+  }
+  .category-view .drinks article:nth-child(5) {
+    grid-column: 2 / span 2;
+  }
+}

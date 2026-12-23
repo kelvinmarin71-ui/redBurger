@@ -181,12 +181,18 @@ try {
       items: [
         ['hotdog', 1],
         ['burger', 2],
+        ['sprite', 1],
+        ['nestea-durazno', 2],
       ],
-      subtotal: 4600,
+      subtotal: 5400,
       to: 'wrong@example.com',
     })
   ).json()
   assert.equal(emails.length, 1)
+  assert.deepEqual(
+    sent.body.shoppingCart.lineItems.slice(2).map(({name, price, unitQty}) => [name, price, unitQty]),
+    [['Sprite', 200, 1], ['Nestea Durazno', 300, 2]],
+  )
   mailStatus = 403
   const log = mock.method(console, 'error', () => {})
   try {
@@ -211,7 +217,8 @@ try {
   assert.doesNotMatch(emails[2].body.subject, /TEST/)
   assert.match(emails[2].body.html, /&lt;b&gt;Sin cebolla&lt;\/b&gt;/)
   assert.match(emails[2].body.text, /1 × Perro Parrillero/)
-  assert.match(emails[2].body.text, /\$46\.00/)
+  assert.match(emails[2].body.text, /2 × Nestea Durazno .*\$6\.00/)
+  assert.match(emails[2].body.text, /\$54\.00/)
   assert.equal(pending.size, 0)
   delete process.env.RESEND_API_KEY
   assert.equal((await post(order)).status, 200)

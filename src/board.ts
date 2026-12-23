@@ -4,6 +4,7 @@ import {
   salchipapaCategory,
   kidsCategory,
   extrasCategory,
+  drinksCategory,
   dishDescriptions,
   grillDetails,
   grillCategory,
@@ -15,17 +16,18 @@ import { copy, localize, translatedAttr, translatedText } from './language'
 
 // The live board stays on the rear face throughout the turn.
 // Keep the overview's grid order independent of the category buttons.
-const tabOrder = [0, 2, 1, 3, 4, 5]
+const tabOrder = [0, 2, 1, 3, 4, 5, drinksCategory]
 const categoryLinks = new Map([
   [grillCategory, '#menu/grills'],
   [hotDogCategory, '#menu/hot-dogs'],
   [salchipapaCategory, '#menu/salchipapas'],
   [kidsCategory, '#menu/kids'],
   [extrasCategory, '#menu/extras'],
+  [drinksCategory, '#menu/drinks'],
 ])
 export const categoryForHash = (hash: string) =>
   Array.from(categoryLinks).find(([, link]) => link === hash)?.[0]
-const tabs = ['Burgers', 'Hot Dogs', 'Grills', 'Salchipapas', 'Kids', 'Extras']
+const tabs = ['Burgers', 'Hot Dogs', 'Grills', 'Salchipapas', 'Kids', 'Extras', 'Drinks']
 const spanishTabs = [
   'Hamburguesas',
   'Perros',
@@ -33,6 +35,7 @@ const spanishTabs = [
   'Salchipapas',
   'Niños',
   'Extras',
+  'Bebidas',
 ]
 const labels = [
   'Burgers & Sandwiches',
@@ -41,6 +44,7 @@ const labels = [
   'Salchipapas',
   'Kids’ Menu',
   'Extras',
+  'Drinks',
 ]
 const spanishLabels = [
   'Hamburguesas y sándwiches',
@@ -49,6 +53,7 @@ const spanishLabels = [
   'Salchipapas',
   'Menú infantil',
   'Extras',
+  'Bebidas',
 ]
 const beforeTax = copy('Prices before tax', 'Precios sin impuestos')
 const drawings = [
@@ -58,6 +63,7 @@ const drawings = [
   '<path d="m4 10 2 12h12l2-12c-4 3-12 3-16 0ZM6 11 4 4l3-1 2 8 1-10h3v10l2-8h3l-1 8 2-5 3 1-3 5M10 17h4"/>',
   '<path d="m12 2 3 6.5 7 1-5 5 1.3 7-6.3-3.4-6.3 3.4 1.3-7-5-5 7-1ZM9 13h.1M15 13h.1M11 15q1 1 2 0"/>',
   '<circle cx="12" cy="12" r="10"/><path d="M7 12h10m-5-5v10"/>',
+  '<path d="M4 7h16M5 7l2 15h10l2-15M12 7l2-5h5M6 12q3-2 6 0t6 0"/>',
 ]
 const shortNames: Record<string, string> = {
   burger: 'Triple-Protein Burger',
@@ -83,7 +89,7 @@ export function board(
         ${categories
           .map(
             (_, i) => `
-          <div class="menu-group${i === extrasCategory ? ' extras' : ''}" id="group-${i}">
+          <div class="menu-group${i === extrasCategory ? ' extras' : i === drinksCategory ? ' drinks' : ''}" id="group-${i}">
             <h2>${copy(labels[i], spanishLabels[i])}</h2>
             <div class="dishes">
               ${menu
@@ -92,7 +98,7 @@ export function board(
                   (item) => `
                 <article data-id="${item.id}">
                   <img src="${item.photo}" alt="">
-                  ${categoryLinks.has(i) ? '<span class="plate-name" lang="es">' + item.spanish + '</span>' : ''}
+                  ${categoryLinks.has(i) && i !== drinksCategory ? '<span class="plate-name" lang="es">' + item.spanish + '</span>' : ''}
                   <h3 ${translatedAttr('title', item.name, item.spanish)}>${copy(shortNames[item.id] || item.name, item.spanish)}</h3>
                   ${dishDescriptions[item.id] ? '<p class="dish-description">' + copy(...dishDescriptions[item.id]) + '</p>' : ''}
                   <strong>$${item.price.toFixed(2)}</strong>

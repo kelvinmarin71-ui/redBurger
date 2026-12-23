@@ -49,6 +49,14 @@ const cases = [
     prices: ['$6.00', '$5.00', '$5.00', '$6.00'],
     subtotal: '$28.00',
   },
+  {
+    position: 7,
+    tabName: 'Drinks',
+    slug: 'drinks',
+    names: ['Frescolita Grape Soda', 'Frescolita', 'Maltín Polar', 'Sprite', 'Coca-Cola', 'Nestea Lemon', 'Nestea Peach'],
+    prices: ['$3.00', '$3.00', '$3.00', '$2.00', '$2.00', '$3.00', '$3.00'],
+    subtotal: '$22.00',
+  },
 ]
 try {
   for (const {
@@ -80,7 +88,7 @@ try {
     assert.equal(await tab.getAttribute('aria-pressed'), 'true')
     const visible = page.locator('.items article:visible')
     assert.deepEqual(
-      await visible.locator('.plate-name').allTextContents(),
+      await visible.locator(slug === 'drinks' ? 'h3' : '.plate-name').allTextContents(),
       names,
     )
     assert.deepEqual(await visible.locator('strong').allTextContents(), prices)
@@ -141,7 +149,7 @@ try {
     assert.equal(await page.locator('.summary strong').innerText(), subtotal)
     await page.locator('#close').click()
     await page.locator('.all-dishes').click()
-    assert.equal(await visible.count(), 18)
+    assert.equal(await visible.count(), 25)
     assert.equal(await page.locator('.extras article img:visible').count(), 0)
     assert.deepEqual(errors, [])
     console.log(

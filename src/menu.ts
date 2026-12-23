@@ -5,6 +5,7 @@ export const categories = [
   'Salchipapas',
   'Kids',
   'Extras',
+  'Drinks',
 ]
 
 export const hotDogCategory = categories.indexOf('Hot Dogs')
@@ -12,6 +13,7 @@ export const salchipapaCategory = categories.indexOf('Salchipapas')
 export const grillCategory = categories.indexOf('Grills')
 export const kidsCategory = categories.indexOf('Kids')
 export const extrasCategory = categories.indexOf('Extras')
+export const drinksCategory = categories.indexOf('Drinks')
 
 export interface Dish {
   id: string
@@ -95,6 +97,13 @@ export const menu = [
     6,
     extrasCategory,
   ),
+  dish('uva', 'Frescolita Grape Soda', 'Frescolita Uva', 3, drinksCategory),
+  dish('frescolita', 'Frescolita', 'Frescolita', 3, drinksCategory),
+  dish('malta', 'Maltín Polar', 'Malta Polar', 3, drinksCategory),
+  dish('sprite', 'Sprite', 'Sprite', 2, drinksCategory),
+  dish('coca-cola', 'Coca-Cola', 'Coca-Cola', 2, drinksCategory),
+  dish('nestea-limon', 'Nestea Lemon', 'Nestea Limón', 3, drinksCategory),
+  dish('nestea-durazno', 'Nestea Peach', 'Nestea Durazno', 3, drinksCategory),
 ]
 
 export const dishDescriptions: Record<string, [string, string]> = {

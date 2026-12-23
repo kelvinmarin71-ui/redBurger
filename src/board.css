@@ -172,19 +172,19 @@
 }
 .categories {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 1.3fr 0.83fr 0.95fr;
-  gap: 1.05em;
+  grid-template-columns: repeat(7, auto);
+  gap: 0.52em;
 }
 .categories button {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.35em;
-  font: 700 1.33em/1.1 var(--ink);
+  font: 700 1.15em/1.1 var(--ink);
   border: 1.5px solid #ffe0ab;
   border-radius: 0.62em;
   color: #fff8e6;
-  height: 2.08em;
+  height: 2.4em;
   padding: 0.16em 0.25em 0;
   box-shadow: inset 0 0 10px #0008;
   background: #080607ac;
@@ -214,7 +214,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 1.34fr 1fr;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: calc((100% - 2.38em) / 3);
   gap: 1.19em 0.8em;
   padding: 0.96em 0.18em 0.1em;
   overflow: auto;
@@ -234,6 +234,9 @@
 }
 .menu-group.current {
   border-color: #ffd18c;
+}
+.menu-group.drinks {
+  grid-column: 1 / -1;
 }
 .menu-group h2 {
   position: absolute;
@@ -433,7 +436,7 @@
     height: 10.5em;
   }
 }
-@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+@media (max-width: 940px), (max-aspect-ratio: 1/1) {
   #menu {
     inset: var(--header) -9% -1.1%;
   }
@@ -445,12 +448,16 @@
     padding: 0.5em 0.35em;
   }
   .categories {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 0.4em;
   }
   .categories button {
+    grid-column: span 4;
     font-size: 1.16em;
     height: 2.2em;
+  }
+  .categories button:nth-child(n+4) {
+    grid-column: span 3;
   }
   .items {
     gap: 1.5em;
@@ -529,6 +536,9 @@
   .categories svg {
     width: 1.09em;
   }
+  .categories button:nth-child(n+4) svg {
+    display: none;
+  }
   .dishes .add {
     padding: 0.5em 0.65em;
   }
@@ -541,11 +551,15 @@
     font-size: 12px;
   }
   .categories {
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, auto);
   }
   .categories button {
+    grid-column: auto;
     font-size: 1em;
     height: 2.45em;
+  }
+  .categories button:nth-child(n+4) {
+    grid-column: auto;
   }
   .categories svg {
     display: none;

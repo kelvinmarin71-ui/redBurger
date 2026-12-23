@@ -22,6 +22,7 @@ Run `npm run assets` to repack from the PNG masters and rebuild [src/assets.json
 | perros.png | 1254 × 1254, 1∶1 | Yes | Two stacked hot dog cutouts, separated at y 675 left of x 700 and y 638 to the right. Export at 900 px wide. |
 | parrillas.png | 1536 × 1024, 3∶2 | Yes | Four grill dishes, read left to right from the top. Split at y 512, with x 768 on top and x 750 below. Center each platter in its card. |
 | wrap.png | 1672 × 941, 16∶9 | No | Center bottom on close-up truck wall. Scales to viewport below navigation. |
+| drinks.png | 1536 × 1024 | Yes | Generated from the owner's drinks menu. Four columns, two rows, with the last cell empty. Each cutout is exported at 320 px high. |
 | rear.png | 1672 × 941, 16∶9 | No | Face-on menu. Content area in normalized coordinates (0.145, 0.205, 0.71, 0.66). The menu uses the same rear skin at all sizes, clipped to its silhouette. The turning corner is at (0.095, 0.53) on the rear and (0.968, 0.485) on the side. |
 | logo.png | 230 × 150, 1.53∶1 | Masked on export | English storyboard crop (165, 134, 230, 150). Center on splash. Preserve aspect ratio. |
 

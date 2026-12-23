@@ -156,6 +156,22 @@ for (const [i, [x, y]] of wheels.entries()) {
     96,
   )
 }
+const drinkIds = [
+  'uva', 'frescolita', 'malta', 'sprite',
+  'coca-cola', 'nestea-limon', 'nestea-durazno',
+]
+for (const [index, id] of drinkIds.entries()) {
+  const cell = await master('drinks')
+    .extract({
+      left: (index % 4) * 384,
+      top: Math.floor(index / 4) * 512,
+      width: 384,
+      height: 512,
+    })
+    .png()
+    .toBuffer()
+  await exportAsset(id, sharp(cell).trim({ threshold: 14 }).resize({ height: 320 }), 89)
+}
 const normal = ({ left, top, width, height }) => [
   left / 1774,
   top / 887,

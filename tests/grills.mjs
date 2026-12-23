@@ -71,7 +71,7 @@ try {
   assert.equal(await p.locator('.summary strong').innerText(), '$160.00')
   await p.locator('#close').click()
   await p.locator('.all-dishes').click()
-  assert.equal(await plates.count(), 18)
+  assert.equal(await plates.count(), 25)
   assert.deepEqual(errors, [])
   console.log(
     'Grills passed for 7 screen sizes, dish names, prices, direct link, cart and menu return.',
