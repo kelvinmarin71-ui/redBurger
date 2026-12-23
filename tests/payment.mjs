@@ -151,13 +151,27 @@ try {
   assert.equal((await notify({ merchantId: 'other' })).status, 403)
   await notify({ status: 'DECLINED' })
   await notify({ data: 'other-session' })
+  const warnings = mock.method(console, 'warn', () => {})
+  try {
+    for (const data of [
+      null, {}, { note: session }, { paymentId: session },
+      { checkoutSessionId: session, sessionId: 'other-session' },
+      [session, 'other-session'],
+    ]) {
+      assert.equal((await notify({ data, id: session })).status, 400)
+    }
+    assert(!JSON.stringify(warnings.mock.calls).includes(session))
+  } finally {
+    warnings.mock.restore()
+  }
   assert.equal(await status(), false)
   assert.equal(emails.length, 0)
-  await notify()
+  assert.equal(markers.size, 0)
+  await notify({ data: { checkoutSessionUuid: session } })
   await notify()
   await notify({ status: 'DECLINED' })
   assert.equal(await status(), true)
-  assert.equal(markers.size, 2)
+  assert.equal(markers.size, 1)
   assert.equal(emails.length, 1)
   assert.equal(pending.size, 0)
   assert.equal(emails[0].headers.Authorization, 'Bearer test-mail-key')
@@ -220,6 +234,27 @@ try {
   assert.match(emails[2].body.text, /2 × Nestea Durazno .*\$6\.00/)
   assert.match(emails[2].body.text, /\$54\.00/)
   assert.equal(pending.size, 0)
+  for (const data of [
+    { checkoutSessionId: session },
+    { checkout_session_id: session },
+    { checkoutSession: { id: session } },
+    [{ sessionId: session }],
+    JSON.stringify({ checkoutSessionUUID: session }),
+  ]) {
+    markers.clear()
+    const before = emails.length
+    const drink = await (await post({
+      ...order, items: [['coca-cola', 1]], subtotal: 200,
+    })).json()
+    assert(pending.has(drink.ref))
+    assert.equal((await notify({ data, status: 'DECLINED' })).status, 200)
+    assert.equal(emails.length, before)
+    assert.equal((await notify({ data })).status, 200)
+    assert(markers.has(drink.ref))
+    assert.equal((await notify({ data })).status, 200)
+    assert.equal(emails.length, before + 1)
+    assert.match(emails.at(-1).body.text, /1 × Coca-Cola .*\$2\.00/)
+  }
   delete process.env.RESEND_API_KEY
   assert.equal((await post(order)).status, 200)
   assert.equal(pending.size, 0)
@@ -344,7 +379,12 @@ try {
   await page.getByText(/Checking payment/).waitFor()
   assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
   assert(await page.isDisabled('#checkout'))
+  await page.getByText(/Do not pay again/).waitFor({ timeout: 22000 })
+  assert(await page.isDisabled('#checkout'))
+  assert.equal(await page.locator('#checkout').innerText(), 'Awaiting confirmation')
+  assert.equal(submitted.length, 2)
   paid = true
+  await page.click('#refresh-payment')
   await page.getByText(/Test payment confirmed/).waitFor()
   assert(attempts > 0)
   assert.equal(await page.locator('.summary strong').innerText(), '$0.00')

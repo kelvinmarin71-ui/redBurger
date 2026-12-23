@@ -1,4 +1,4 @@
-import { copy, language, tr } from './language'
+import { copy, language, localize, tr } from './language'
 import { getDish } from './menu'
 import { icon } from './icons'
 
@@ -78,6 +78,7 @@ export function bindPayment(
   const receiptPickup = document.querySelector<HTMLElement>('#receipt-pickup')!
   const notice = document.querySelector<HTMLElement>('#payment-result')!
   const checkout = document.querySelector<HTMLButtonElement>('#checkout')!
+  const checkoutLabel = checkout.innerHTML
   const refresh = document.querySelector<HTMLButtonElement>('#refresh-payment')!
   const unavailable = () =>
     tr(
@@ -112,7 +113,7 @@ export function bindPayment(
       'Checking payment with Clover…',
       'Verificando el pago con Clover…',
     )
-    for (const delay of returned ? [0, 1200, 2500, 4500] : [0]) {
+    for (const delay of returned ? [0, 1200, 2500, 4500, 7000] : [0]) {
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       let paid = false
       try {
@@ -133,6 +134,8 @@ export function bindPayment(
         drawCart()
       }
       save()
+      checkout.innerHTML = checkoutLabel
+      localize(checkout)
       checkout.disabled = false
       if (current.sandbox)
         showStatus(
@@ -146,12 +149,22 @@ export function bindPayment(
         )
       return
     }
-    showStatus(
-      'Payment is still unconfirmed. Check your receipt or ask the truck before paying again.',
-      'El pago sigue sin confirmarse. Revisa tu recibo o consulta con el camión antes de volver a pagar.',
-    )
+    if (current.verifying) {
+      // A success redirect warrants blocking a second charge, but is never
+      // enough to mark an order paid or tell the kitchen to start cooking.
+      checkout.innerHTML = copy('Awaiting confirmation', 'Esperando confirmación')
+      showStatus(
+        'Do not pay again. We’re waiting for Clover to confirm your payment. Show your order at the truck or call (945) 340-5040 to verify it.',
+        'No vuelvas a pagar. Esperamos la confirmación de Clover. Muestra tu pedido en el camión o llama al (945) 340-5040 para verificarlo.',
+      )
+    } else {
+      showStatus(
+        'Payment is still unconfirmed. Check your receipt or ask the truck before paying again.',
+        'El pago sigue sin confirmarse. Revisa tu recibo o consulta con el camión antes de volver a pagar.',
+      )
+      checkout.disabled = false
+    }
     refresh.hidden = refresh.disabled = false
-    checkout.disabled = false
   }
   refresh.onclick = () => verify()
   window.addEventListener('pageshow', (event) => {
@@ -266,6 +279,7 @@ export function bindPayment(
   }
 
   return async function showPayment() {
+    if (attempt?.verifying) return
     if (attempt && (attempt.receiptOnly || !refresh.hidden)) {
       const proceed = window.confirm(
         tr(

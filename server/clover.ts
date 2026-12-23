@@ -249,6 +249,54 @@ export async function checkout(
   }
 }
 
+// Only inspect checkout identifiers in the authenticated envelope. Never
+// substitute the payment ID or search customer-controlled notes for an ID.
+function checkoutSession(event: Record<string, unknown>) {
+  const ids = new Set<string>()
+  const field = (key: string) => key.replace(/[_-]/g, '').toLowerCase()
+  function collect(value: unknown, context: 'event' | 'data' | 'session', depth = 0) {
+    if (value == null) return
+    if (depth > 4) {
+      ids.add('')
+      return
+    }
+    if (typeof value === 'string' && context !== 'event') {
+      const text = value.trim()
+      if (['{', '[', '"'].includes(text[0])) {
+        try {
+          collect(JSON.parse(text), context, depth + 1)
+        } catch {
+          ids.add('')
+        }
+      } else {
+        ids.add(/^[A-Za-z0-9_-]{1,128}$/.test(text) ? text : '')
+      }
+      return
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 1) collect(value[0], context, depth + 1)
+      else ids.add('')
+      return
+    }
+    if (typeof value !== 'object') return
+    const entries = Object.entries(value)
+    for (const [key, entry] of entries) {
+      const name = field(key)
+      if (context === 'event' && name === 'data') {
+        collect(entry, 'data', depth + 1)
+      } else if (
+        /^(?:hosted)?(?:checkout)?session(?:uuid|id|uid)?$/.test(name) ||
+        ((context === 'session' || (context === 'data' && entries.length === 1)) &&
+          (name === 'id' || name === 'uuid'))
+      ) {
+        collect(entry, 'session', depth + 1)
+      }
+    }
+  }
+  collect(event, 'event')
+  return ids.size === 1 ? [...ids][0] : undefined
+}
+
 export async function webhook(request: Request, store = receipts) {
   if (request.method !== 'POST') return reply({}, 405)
   const config = settings(store === receipts)
@@ -274,20 +322,31 @@ export async function webhook(request: Request, store = receipts) {
     return reply({}, 401)
   let event
   try {
-    event = JSON.parse(raw.toString())
+    event = JSON.parse(raw.toString().replace(/^\uFEFF/, ''))
   } catch {
+    console.warn('Clover signed callback was not valid JSON')
     return invalid()
   }
   if (event?.merchantId !== config.merchant) return reply({}, 403)
   if (event.type !== 'PAYMENT' || event.status !== 'APPROVED')
     return reply({ received: true })
-  const session =
-    typeof event.data === 'string' ? event.data : event.data?.checkoutSessionId
-  if (!shortText(session, 128)) return invalid()
+  const session = checkoutSession(event)
+  if (!session) {
+    // Log structure only. Keep payment, customer and session values private.
+    const shape = !event.data ? 'missing' : Array.isArray(event.data) ? 'array' : typeof event.data
+    console.warn('Clover approval lacks a unique checkout session', shape)
+    return invalid()
+  }
   const ref = reference(config, session)
   try {
+    if (mailSettings() && !(await store.readTicket(ref))) {
+      if (!(await store.approved(ref)))
+        console.warn('Clover approval has no matching website ticket')
+      return reply({ received: true })
+    }
     await store.markPaid(ref)
   } catch {
+    console.error('Clover approval storage unavailable')
     return unavailable()
   }
   try {
