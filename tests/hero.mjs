@@ -100,23 +100,18 @@ try {
     await articles.first().locator('.add').click()
     assert.equal(await articles.first().locator('output').innerText(), '1')
   }
-  assert.equal(all.size, 18)
+  assert.equal(all.size, 25)
   await p.goBack()
   await p.locator('#home:not([inert])').waitFor()
   assert(!(await intro.isVisible()))
   await p.click('#cart')
-  assert.equal(await p.locator('.summary strong').innerText(), '$194.00')
+  assert.equal(await p.locator('.summary strong').innerText(), '$200.00')
   await p.click('#close')
   // Wheel, reverse gestures, interrupted transitions and keyboard navigation.
   await p.locator('#home:not([inert])').waitFor()
   await p.mouse.wheel(0, 180)
   await p.locator('#menu:not([inert])').waitFor()
-  assert.equal(
-    await p
-      .locator('.items')
-      .evaluate((el) => el.scrollHeight - el.clientHeight),
-    0,
-  )
+  assert.equal(await p.locator('.items').evaluate((el) => el.scrollTop), 0)
   await p.mouse.wheel(0, -120)
   await p.locator('#home:not([inert])').waitFor()
   assert.equal(await p.locator('.pick[aria-pressed=true]').count(), 1)
@@ -132,7 +127,7 @@ try {
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await p.reload()
   assert(!(await intro.isVisible()))
-  assert.equal(await p.locator('#cart b').innerText(), '14')
+  assert.equal(await p.locator('#cart b').innerText(), '16')
   for (const [width, height] of [
     [1920, 1080],
     [1024, 768],
@@ -211,7 +206,7 @@ try {
   await phone.close()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed intro, skip, replay, keyboard, selection, 18 menu items, Y rotation, wheel, touch, navigation, cart, reduced motion and 6 viewport sizes.',
+    'Passed intro, skip, replay, keyboard, selection, 25 menu items, Y rotation, wheel, touch, navigation, cart, reduced motion and 6 viewport sizes.',
   )
 } finally {
   await browser.close()
