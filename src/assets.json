@@ -229,6 +229,48 @@
       "width": 236,
       "height": 236,
       "hasAlpha": true
+    },
+    "uva": {
+      "file": "assets/uva.webp",
+      "width": 127,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "frescolita": {
+      "file": "assets/frescolita.webp",
+      "width": 134,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "malta": {
+      "file": "assets/malta.webp",
+      "width": 162,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "sprite": {
+      "file": "assets/sprite.webp",
+      "width": 158,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "coca-cola": {
+      "file": "assets/coca-cola.webp",
+      "width": 168,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "nestea-limon": {
+      "file": "assets/nestea-limon.webp",
+      "width": 217,
+      "height": 320,
+      "hasAlpha": true
+    },
+    "nestea-durazno": {
+      "file": "assets/nestea-durazno.webp",
+      "width": 207,
+      "height": 320,
+      "hasAlpha": true
     }
   }
 }
