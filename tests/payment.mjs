@@ -201,7 +201,6 @@ try {
   assert(!JSON.stringify(emails[0].body).includes(order.email))
 
   process.env.CLOVER_ENVIRONMENT = 'production'
-  process.env.CLOVER_TAX_PERCENT = '8.25'
   const next = await (
     await post({
       ...order,
