@@ -642,3 +642,126 @@ html[lang='es'] .english-dish-name {
     padding: 0.18em;
   }
 }
+
+/* Keep the paid ticket separate from any items added in another tab. */
+#payment-result:has(#paid-receipt:not([hidden])) {
+  width: min(100%, 32em);
+  justify-self: center;
+  padding: 0;
+  overflow: hidden;
+  background: #fff8e9;
+  color: #291811;
+  box-shadow: 0 15px 50px #0008;
+}
+#payment-result:has(#paid-receipt:not([hidden])) > p {
+  background: #23120e;
+  color: #ffcb44;
+  border-top: 5px solid #ee2919;
+  padding: 0.55em;
+  font: 2em/1 var(--comic);
+  letter-spacing: 0.035em;
+}
+#payment-result:not([hidden]):has(#paid-receipt:not([hidden]))
+  ~ :is(
+    .basket:has(#empty-order:not([hidden])),
+    .pickup:has(#checkout[hidden])
+  ) {
+  display: none;
+}
+#paid-receipt {
+  padding: 1.3em;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+#paid-receipt h2 {
+  font: 700 2em/1.1 var(--display);
+  color: #32160b;
+  margin-top: 0.3em;
+}
+.receipt-head,
+.receipt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.65em;
+  padding: 0.28em 0;
+}
+.receipt-head {
+  color: #ae2014;
+  font-size: 0.92em;
+  letter-spacing: 0.035em;
+}
+.receipt-head > span {
+  color: #176036;
+  background: #cef0ce;
+  padding: 0.18em 0.6em;
+  border-radius: 1em;
+  white-space: nowrap;
+}
+.receipt-time {
+  margin: 0.9em 0;
+  padding: 0.75em;
+  background: #ffe6ad;
+  border-left: 4px solid #dc3116;
+}
+.receipt-time strong {
+  display: block;
+  font-size: 1.26em;
+  margin-top: 0.2em;
+}
+.receipt-row small {
+  text-align: right;
+}
+.receipt-lines {
+  border-block: 1px dashed #bb9675;
+  margin: 0.45em 0;
+  padding: 0.55em 0;
+}
+.receipt-total {
+  font-size: 1.25em;
+  font-weight: 700;
+}
+#paid-receipt p {
+  margin-top: 0.6em;
+  font-size: 0.93em;
+}
+#paid-receipt a {
+  text-decoration: underline;
+  white-space: nowrap;
+}
+#paid-receipt button {
+  margin-top: 1em;
+  width: 100%;
+  font-size: 1em;
+}
+@media print {
+  body:has(#paid-receipt:not([hidden])) {
+    background: white;
+    color: black;
+  }
+  #app:has(#paid-receipt:not([hidden])),
+  #order:has(#paid-receipt:not([hidden])),
+  .order-layout:has(#paid-receipt:not([hidden])) {
+    position: static;
+    display: block;
+    overflow: visible;
+    height: auto;
+    width: 100%;
+    background: white;
+    padding: 0;
+    min-height: 0;
+  }
+  #app:has(#paid-receipt:not([hidden])) > :not(#order),
+  .order-layout:has(#paid-receipt:not([hidden])) > :not(#payment-result),
+  #paid-receipt button {
+    display: none;
+  }
+  #payment-result:has(#paid-receipt:not([hidden])) {
+    box-shadow: none;
+    margin: auto;
+  }
+  #payment-result:has(#paid-receipt:not([hidden])) > p {
+    color: black;
+    background: white;
+  }
+}
