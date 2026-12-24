@@ -3,7 +3,8 @@ import { get, put } from '@vercel/blob'
 import { getDish, menu } from '../src/menu.js'
 import {
   mailSettings,
-  notifyKitchen,
+  sendReceipts,
+  type Receipt,
   tickets,
   type KitchenTicket,
 } from './kitchen.js'
@@ -73,7 +74,9 @@ function checkoutBody(input: Record<string, unknown>, config: Config) {
     !shortText(firstName, 60) ||
     !shortText(lastName, 60) ||
     !shortText(email, 254) ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(
+      email.trim(),
+    )
   )
     return
   const lineItems = []
@@ -116,6 +119,7 @@ function checkoutBody(input: Record<string, unknown>, config: Config) {
   if (subtotal !== cents) return
   const redirect = (state: string) => config.origin + '/?checkout=' + state
   const ticket: KitchenTicket = {
+    ...(config.mode === 'production' ? { email: email.trim() } : {}),
     pickup: firstName.trim() + ' ' + lastName.trim(),
     notes: notes.trim(),
     items: kitchenItems,
@@ -128,16 +132,18 @@ function checkoutBody(input: Record<string, unknown>, config: Config) {
     },
     shoppingCart: { lineItems },
     // Leave the customer on Clover's receipt page for in-person checks.
-    redirectUrls: config.receiptOnly ? undefined : {
-      success: redirect('return'),
-      failure: redirect('failed'),
-      cancel: redirect('cancelled'),
-    },
+    redirectUrls: config.receiptOnly
+      ? undefined
+      : {
+          success: redirect('return'),
+          failure: redirect('failed'),
+          cancel: redirect('cancelled'),
+        },
   }
   return { body, ticket }
 }
 
-// Keep a single anonymous marker per approved session. Browser redirects
+// Store a receipt without contact information per approved session. Browser redirects
 // never mark an order paid, and later declines cannot overwrite an approval.
 function reference(config: Config, session: string) {
   if (!config.secret) throw new Error('Missing webhook secret')
@@ -148,14 +154,14 @@ function reference(config: Config, session: string) {
 const path = (ref: string) => 'clover/paid/' + ref + '.txt'
 export const receipts = {
   ...tickets,
-  async approved(ref: string) {
+  async approved(ref: string): Promise<boolean | Receipt> {
     const result = await get(path(ref), { access: 'private', useCache: false })
     if (!result) return false
-    await result.stream?.cancel()
-    return true
+    const value = await new Response(result.stream).text()
+    return value === 'approved' ? true : JSON.parse(value)
   },
-  async markPaid(ref: string) {
-    await put(path(ref), 'approved', {
+  async markPaid(ref: string, receipt?: Receipt) {
+    await put(path(ref), receipt ? JSON.stringify(receipt) : 'approved', {
       access: 'private',
       allowOverwrite: true,
       ttlDays: 7,
@@ -203,7 +209,11 @@ export async function checkout(
       if (config.receiptOnly) return reply({ paid: false, receiptOnly: true })
       if (typeof input.ref !== 'string' || !/^[0-9a-f]{64}$/.test(input.ref))
         return invalid()
-      return reply({ paid: await store.approved(input.ref) })
+      const paid = await store.approved(input.ref)
+      return reply({
+        paid: !!paid,
+        receipt: typeof paid === 'object' && paid ? paid : undefined,
+      })
     }
     // Require a current checkout screen that disclosed the pickup process.
     if (config.receiptOnly !== (input.receiptOnly === true)) return invalid()
@@ -254,7 +264,11 @@ export async function checkout(
 function checkoutSession(event: Record<string, unknown>) {
   const ids = new Set<string>()
   const field = (key: string) => key.replace(/[_-]/g, '').toLowerCase()
-  function collect(value: unknown, context: 'event' | 'data' | 'session', depth = 0) {
+  function collect(
+    value: unknown,
+    context: 'event' | 'data' | 'session',
+    depth = 0,
+  ) {
     if (value == null) return
     if (depth > 4) {
       ids.add('')
@@ -286,7 +300,8 @@ function checkoutSession(event: Record<string, unknown>) {
         collect(entry, 'data', depth + 1)
       } else if (
         /^(?:hosted)?(?:checkout)?session(?:uuid|id|uid)?$/.test(name) ||
-        ((context === 'session' || (context === 'data' && entries.length === 1)) &&
+        ((context === 'session' ||
+          (context === 'data' && entries.length === 1)) &&
           (name === 'id' || name === 'uuid'))
       ) {
         collect(entry, 'session', depth + 1)
@@ -295,6 +310,70 @@ function checkoutSession(event: Record<string, unknown>) {
   }
   collect(event, 'event')
   return ids.size === 1 ? [...ids][0] : undefined
+}
+
+// The signed callback proves approval. A read-only lookup can supply the
+// actual cents charged, but must never delay or suppress orders on failure.
+async function paidReceipt(
+  config: Config,
+  event: Record<string, unknown>,
+  ticket: KitchenTicket,
+  signedAt: number,
+): Promise<Receipt> {
+  const subtotal = ticket.items.reduce((sum, i) => sum + i.price * i.unitQty, 0)
+  const rate = config.taxRates?.[0]?.rate || 0
+  const tax = Math.round((subtotal * rate) / 10_000_000)
+  const receipt: Receipt = {
+    items: ticket.items,
+    paidAt: signedAt,
+    pickupAt: signedAt + 20 * 60_000,
+    tax,
+    total: subtotal + tax,
+    estimated: true,
+    sandbox: config.mode === 'sandbox',
+  }
+  if (typeof event.id !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(event.id))
+    return receipt
+  try {
+    const response = await fetch(
+      config.api +
+        '/v3/merchants/' +
+        encodeURIComponent(config.merchant) +
+        '/payments/' +
+        event.id,
+      {
+        headers: {
+          Authorization: 'Bearer ' + config.key,
+          Accept: 'application/json',
+          'User-Agent': 'RedZoneBurger/1.0',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(1800),
+      },
+    )
+    if (!response.ok) {
+      console.warn('Clover receipt lookup HTTP status', response.status)
+      return receipt
+    }
+    const payment = await response.json()
+    const { amount, taxAmount, tipAmount = 0 } = payment
+    if (
+      payment.id === event.id &&
+      payment.result === 'SUCCESS' &&
+      Number.isSafeInteger(amount) &&
+      Number.isSafeInteger(taxAmount) &&
+      taxAmount >= 0 &&
+      amount === subtotal + taxAmount &&
+      !tipAmount
+    ) {
+      receipt.tax = taxAmount
+      receipt.total = amount
+      receipt.estimated = false
+    }
+  } catch {
+    console.warn('Clover receipt lookup unavailable')
+  }
+  return receipt
 }
 
 export async function webhook(request: Request, store = receipts) {
@@ -333,28 +412,45 @@ export async function webhook(request: Request, store = receipts) {
   const session = checkoutSession(event)
   if (!session) {
     // Log structure only. Keep payment, customer and session values private.
-    const shape = !event.data ? 'missing' : Array.isArray(event.data) ? 'array' : typeof event.data
+    const shape = !event.data
+      ? 'missing'
+      : Array.isArray(event.data)
+        ? 'array'
+        : typeof event.data
     console.warn('Clover approval lacks a unique checkout session', shape)
     return invalid()
   }
   const ref = reference(config, session)
+  let ticket: KitchenTicket | null
+  let receipt: Receipt
   try {
-    if (mailSettings() && !(await store.readTicket(ref))) {
-      if (!(await store.approved(ref)))
-        console.warn('Clover approval has no matching website ticket')
+    ticket = await store.readTicket(ref)
+    if (!ticket) {
+      if (!(await store.approved(ref))) {
+        if (mailSettings()) {
+          console.warn('Clover approval has no matching website ticket')
+          return reply({ received: true })
+        }
+        await store.markPaid(ref)
+      }
       return reply({ received: true })
     }
-    await store.markPaid(ref)
+    // Reuse the original pickup time, totals and message content on retries.
+    const previous = await store.approved(ref)
+    if (previous && typeof previous === 'object') receipt = previous
+    else {
+      receipt = await paidReceipt(config, event, ticket, time)
+      await store.markPaid(ref, receipt)
+    }
   } catch {
     console.error('Clover approval storage unavailable')
     return unavailable()
   }
   try {
-    await notifyKitchen(ref, config.mode === 'sandbox', store)
+    await sendReceipts(ref, receipt, ticket, config.origin, store)
     return reply({ received: true })
   } catch {
-    // Keep the payment confirmed and the ticket available for another delivery.
-    console.error('Kitchen notification failed for order', ref.slice(0, 8))
+    console.error('Order notification failed for order', ref.slice(0, 8))
     return unavailable()
   }
 }

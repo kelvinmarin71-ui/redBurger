@@ -1,3 +1,4 @@
+import type { Receipt } from '../server/kitchen'
 import { copy, language, localize, tr } from './language'
 import { getDish } from './menu'
 import { icon } from './icons'
@@ -28,7 +29,7 @@ export const paymentDialog = `
         </label>
       </div>
       <p class="payment-hint">${copy('Review taxes and the final total on Clover before paying.', 'Revisa los impuestos y el total en Clover antes de pagar.')}</p>
-      <p class="payment-hint" id="kitchen-email" hidden>${copy('After payment, we’ll email your order details to the kitchen.', 'Después del pago, enviaremos los detalles de tu pedido por correo electrónico a la cocina.')}</p>
+      <p class="payment-hint" id="kitchen-email" hidden>${copy('After payment, we’ll email you a receipt and send your order to the kitchen. Estimated pickup in 20 minutes.', 'Después del pago, te enviaremos un recibo y mandaremos tu pedido a la cocina. Retiro estimado en 20 minutos.')}</p>
       <p class="payment-hint" id="receipt-pickup" hidden><strong>${copy('Show your Clover receipt and this order at the truck.', 'Muestra tu recibo de Clover y este pedido en el camión.')}</strong> ${copy('Save the receipt after paying. Staff will check the payment and start cooking when you arrive.', 'Guarda el recibo después de pagar. El personal verificará el pago y empezará a preparar tu pedido cuando llegues.')}</p>
       <label class="payment-policy">
         <input type="checkbox" id="accept-policy" required>
@@ -41,7 +42,8 @@ export const paymentDialog = `
 
 const key = 'rz-checkout'
 const result = new URLSearchParams(location.search).get('checkout')
-if (result) history.replaceState(null, '', '/#order')
+const receiptLink = /^#receipt=([a-f0-9]{64})$/.exec(location.hash)?.[1]
+if (result || receiptLink) history.replaceState(null, '', '/#order')
 
 interface Attempt {
   ref: string
@@ -92,8 +94,90 @@ export function bindPayment(
     sandbox = false
 
   function showStatus(en: string, es: string) {
+    receiptPanel.hidden = true
     notice.hidden = false
     notice.querySelector('p')!.innerHTML = copy(en, es)
+  }
+
+  const receiptPanel = document.createElement('div')
+  receiptPanel.id = 'paid-receipt'
+  receiptPanel.hidden = true
+  notice.append(receiptPanel)
+  function showReceipt(ref: string, receipt: Receipt) {
+    const number = '#' + ref.slice(0, 8).toUpperCase()
+    const dollars = (cents: number) => '$' + (cents / 100).toFixed(2)
+    const when = (time: number) => {
+      const format = (locale: string) =>
+        new Intl.DateTimeFormat(locale, {
+          timeZone: 'America/Chicago',
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        }).format(time)
+      return copy(format('en-US'), format('es-US'))
+    }
+    const subtotal = receipt.items.reduce(
+      (total, item) => total + item.price * item.unitQty,
+      0,
+    )
+    showStatus(
+      receipt.sandbox
+        ? 'Test payment confirmed. No money was charged.'
+        : 'Order confirmed',
+      receipt.sandbox
+        ? 'Pago de prueba confirmado. No se realizó ningún cobro.'
+        : 'Pedido confirmado',
+    )
+    refresh.hidden = true
+    receiptPanel.innerHTML = `
+      <div class="receipt-head"><b>RED ZONE BURGER</b><span>${receipt.sandbox ? 'TEST' : copy('✓ Paid', '✓ Pagado')}</span></div>
+      <h2>${copy('Pickup', 'Retiro')} ${number}</h2>
+      <div class="receipt-time">
+        ${copy('Estimated pickup · 20 min after payment', 'Retiro estimado · 20 min después del pago')}
+        <strong>${when(receipt.pickupAt)}</strong>
+      </div>
+      <div class="receipt-row"><b>${copy('Order receipt', 'Recibo del pedido')}</b><small>${when(receipt.paidAt)}</small></div>
+      <div class="receipt-lines">${receipt.items
+        .map(
+          (item) =>
+            `<div class="receipt-row"><span>${item.unitQty} × ${copy(item.name, item.spanish)}</span><b>${dollars(item.price * item.unitQty)}</b></div>`,
+        )
+        .join('')}</div>
+      <div class="receipt-row">Subtotal<b>${dollars(subtotal)}</b></div>
+      <div class="receipt-row">${receipt.estimated ? copy('Estimated tax', 'Impuesto estimado') : copy('Tax', 'Impuesto')}<b>${dollars(receipt.tax)}</b></div>
+      <div class="receipt-row receipt-total">${receipt.estimated ? copy('Estimated total', 'Total estimado') : copy('Total paid', 'Total pagado')}<b>${dollars(receipt.total)}</b></div>
+      ${receipt.estimated ? `<p>${copy('See Clover for the exact charge.', 'Consulta Clover para ver el cobro exacto.')}</p>` : ''}
+      <p>${copy('Show this receipt at the truck.', 'Muestra este recibo en el camión.')} <a href="tel:+19453405040">(945) 340-5040</a></p>
+      <button class="button red" type="button">${copy('Print or save receipt', 'Imprimir o guardar recibo')}</button>`
+    receiptPanel.querySelector('button')!.onclick = () => window.print()
+    receiptPanel.hidden = false
+    try {
+      sessionStorage.setItem('rz-receipt', ref)
+    } catch {
+      /* Optional history */
+    }
+  }
+
+  async function openReceipt(ref: string) {
+    showStatus('Loading receipt…', 'Cargando recibo…')
+    try {
+      const data = await request({ action: 'status', ref })
+      if (data.paid === true && data.receipt) {
+        showReceipt(ref, data.receipt)
+        return
+      }
+      showStatus(
+        'Receipt unavailable. Links expire after 7 days. Check your email or call (945) 340-5040.',
+        'Recibo no disponible. Los enlaces vencen a los 7 días. Revisa tu correo o llama al (945) 340-5040.',
+      )
+    } catch {
+      showStatus(
+        'Could not load the receipt. Reload to try again.',
+        'No se pudo cargar el recibo. Vuelve a cargar la página.',
+      )
+    }
   }
 
   function save(next?: Attempt) {
@@ -115,14 +199,13 @@ export function bindPayment(
     )
     for (const delay of returned ? [0, 1200, 2500, 4500, 7000] : [0]) {
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-      let paid = false
+      let status
       try {
-        paid =
-          (await request({ action: 'status', ref: current.ref })).paid === true
+        status = await request({ action: 'status', ref: current.ref })
       } catch {
         break
       }
-      if (!paid) continue
+      if (status.paid !== true) continue
       if (JSON.stringify([...cart]) === current.items) {
         cart.clear()
         try {
@@ -137,7 +220,8 @@ export function bindPayment(
       checkout.innerHTML = checkoutLabel
       localize(checkout)
       checkout.disabled = false
-      if (current.sandbox)
+      if (status.receipt) showReceipt(current.ref, status.receipt)
+      else if (current.sandbox)
         showStatus(
           'Test payment confirmed. No money was charged.',
           'Pago de prueba confirmado. No se realizó ningún cobro.',
@@ -152,7 +236,10 @@ export function bindPayment(
     if (current.verifying) {
       // A success redirect warrants blocking a second charge, but is never
       // enough to mark an order paid or tell the kitchen to start cooking.
-      checkout.innerHTML = copy('Awaiting confirmation', 'Esperando confirmación')
+      checkout.innerHTML = copy(
+        'Awaiting confirmation',
+        'Esperando confirmación',
+      )
       showStatus(
         'Do not pay again. We’re waiting for Clover to confirm your payment. Show your order at the truck or call (945) 340-5040 to verify it.',
         'No vuelvas a pagar. Esperamos la confirmación de Clover. Muestra tu pedido en el camión o llama al (945) 340-5040 para verificarlo.',
@@ -175,7 +262,19 @@ export function bindPayment(
     attempt = JSON.parse(sessionStorage.getItem(key) || 'null') ?? undefined
     if (attempt && JSON.stringify([...cart]) === attempt.items)
       notes.value = attempt.notes
-    if (attempt?.receiptOnly) {
+    const last = sessionStorage.getItem('rz-receipt')
+    if (!attempt && !result && receiptLink) {
+      void openReceipt(receiptLink)
+    } else if (
+      !attempt &&
+      !result &&
+      !cart.size &&
+      location.hash === '#order' &&
+      last &&
+      /^[a-f0-9]{64}$/.test(last)
+    ) {
+      void openReceipt(last)
+    } else if (attempt?.receiptOnly) {
       // A return or a browser Back action is never proof of payment.
       showStatus(
         'Already paid? Show your Clover receipt and order at the truck. Staff will verify payment before cooking. Check your receipt before paying again.',
@@ -253,6 +352,7 @@ export function bindPayment(
         (!receiptOnly && !/^[a-f0-9]{64}$/.test(data.ref))
       )
         throw new Error()
+      sessionStorage.removeItem('rz-receipt')
       save({
         ref: receiptOnly ? '' : data.ref,
         receiptOnly,
