@@ -13,7 +13,7 @@ const merchant = 'TESTMERCHANT'
 const secret = 'test-only'
 const session = '83dc3a05-a38a-406e-a983-dcdc9cfac4fe'
 const href = 'https://checkout.clover.com/test'
-const markers = new Set()
+const markers = new Map()
 const pending = new Map()
 const store = {
   async saveTicket(ref, ticket) {
@@ -26,10 +26,10 @@ const store = {
     pending.delete(ref)
   },
   async approved(ref) {
-    return markers.has(ref)
+    return markers.get(ref) ?? false
   },
-  async markPaid(ref) {
-    markers.add(ref)
+  async markPaid(ref, receipt = true) {
+    markers.set(ref, receipt)
   },
 }
 const post = (data, source = origin) =>
@@ -105,6 +105,7 @@ for (const invalid of [
   { subtotal: 1 },
   { accepted: false },
   { email: 'invalid' },
+  { email: 'other,guest@example.com' },
   { notes: 'x'.repeat(301) },
 ])
   assert.equal((await post({ ...order, ...invalid })).status, 400)
@@ -114,6 +115,16 @@ const emails = []
 let mailStatus = 200
 try {
   globalThis.fetch = async (url, init) => {
+    if (
+      url === 'https://api.clover.com/v3/merchants/TESTMERCHANT/payments/soda'
+    ) {
+      return Response.json({
+        id: 'soda',
+        amount: 217,
+        taxAmount: 17,
+        result: 'SUCCESS',
+      })
+    }
     if (url === 'https://api.resend.com/emails') {
       emails.push({ headers: init.headers, body: JSON.parse(init.body) })
       return Response.json(mailStatus === 200 ? { id: 'email-id' } : {}, {
@@ -154,7 +165,10 @@ try {
   const warnings = mock.method(console, 'warn', () => {})
   try {
     for (const data of [
-      null, {}, { note: session }, { paymentId: session },
+      null,
+      {},
+      { note: session },
+      { paymentId: session },
       { checkoutSessionId: session, sessionId: 'other-session' },
       [session, 'other-session'],
     ]) {
@@ -187,6 +201,7 @@ try {
   assert(!JSON.stringify(emails[0].body).includes(order.email))
 
   process.env.CLOVER_ENVIRONMENT = 'production'
+  process.env.CLOVER_TAX_PERCENT = '8.25'
   const next = await (
     await post({
       ...order,
@@ -204,15 +219,20 @@ try {
   ).json()
   assert.equal(emails.length, 1)
   assert.deepEqual(
-    sent.body.shoppingCart.lineItems.slice(2).map(({name, price, unitQty}) => [name, price, unitQty]),
-    [['Sprite', 200, 1], ['Nestea Durazno', 300, 2]],
+    sent.body.shoppingCart.lineItems
+      .slice(2)
+      .map(({ name, price, unitQty }) => [name, price, unitQty]),
+    [
+      ['Sprite', 200, 1],
+      ['Nestea Durazno', 300, 2],
+    ],
   )
   mailStatus = 403
   const log = mock.method(console, 'error', () => {})
   try {
     assert.equal((await notify()).status, 503)
     assert.deepEqual(log.mock.calls[0].arguments, [
-      'Kitchen notification failed for order',
+      'Order notification failed for order',
       next.ref.slice(0, 8),
     ])
   } finally {
@@ -225,14 +245,31 @@ try {
   assert(pending.has(next.ref))
   mailStatus = 200
   assert.equal((await notify()).status, 200)
-  assert.equal(emails.length, 3)
-  assert.deepEqual(emails[1], emails[2])
-  assert.deepEqual(emails[2].body.to, ['kitchen@food.example'])
-  assert.doesNotMatch(emails[2].body.subject, /TEST/)
-  assert.match(emails[2].body.html, /&lt;b&gt;Sin cebolla&lt;\/b&gt;/)
-  assert.match(emails[2].body.text, /1 × Perro Parrillero/)
-  assert.match(emails[2].body.text, /2 × Nestea Durazno .*\$6\.00/)
-  assert.match(emails[2].body.text, /\$54\.00/)
+  assert.equal(emails.length, 5)
+  assert.deepEqual(emails[1], emails[3])
+  assert.deepEqual(emails[2], emails[4])
+  assert.deepEqual(emails[4].body.to, [order.email])
+  assert.equal(emails[4].headers['Idempotency-Key'], 'customer/' + next.ref)
+  assert.match(emails[4].body.subject, /Order confirmed/)
+  assert.match(emails[4].body.html, /20 minutes/)
+  assert.match(emails[4].body.text, /Estimated total/)
+  assert(!emails[4].body.text.includes('Sin cebolla'))
+  assert.match(emails[3].body.subject, /1 new order/)
+  for (const mail of emails.slice(3)) {
+    assert(mail.body.html.includes(origin + '/#receipt=' + next.ref))
+    assert(mail.body.text.includes('#' + next.ref.slice(0, 8).toUpperCase()))
+  }
+  const saved = await (await post({ action: 'status', ref: next.ref })).json()
+  assert.equal(saved.receipt.pickupAt - saved.receipt.paidAt, 1200000)
+  assert(!JSON.stringify(saved).includes(order.email))
+  assert(!JSON.stringify(saved).includes('Guest'))
+  assert(!JSON.stringify(saved).includes('cebolla'))
+  assert.deepEqual(emails[3].body.to, ['kitchen@food.example'])
+  assert.doesNotMatch(emails[3].body.subject, /TEST/)
+  assert.match(emails[3].body.html, /&lt;b&gt;Sin cebolla&lt;\/b&gt;/)
+  assert.match(emails[3].body.text, /1 × Perro Parrillero/)
+  assert.match(emails[3].body.text, /2 × Nestea Durazno .*\$6\.00/)
+  assert.match(emails[3].body.text, /\$54\.00/)
   assert.equal(pending.size, 0)
   for (const data of [
     { checkoutSessionId: session },
@@ -243,16 +280,26 @@ try {
   ]) {
     markers.clear()
     const before = emails.length
-    const drink = await (await post({
-      ...order, items: [['coca-cola', 1]], subtotal: 200,
-    })).json()
+    const drink = await (
+      await post({
+        ...order,
+        items: [['coca-cola', 1]],
+        subtotal: 200,
+      })
+    ).json()
     assert(pending.has(drink.ref))
     assert.equal((await notify({ data, status: 'DECLINED' })).status, 200)
     assert.equal(emails.length, before)
-    assert.equal((await notify({ data })).status, 200)
+    assert.equal((await notify({ data, id: 'soda' })).status, 200)
     assert(markers.has(drink.ref))
-    assert.equal((await notify({ data })).status, 200)
-    assert.equal(emails.length, before + 1)
+    assert.equal((await notify({ data, id: 'soda' })).status, 200)
+    assert.equal(emails.length, before + 2)
+    assert.equal(markers.get(drink.ref).total, 217)
+    assert.equal(markers.get(drink.ref).estimated, false)
+    for (const mail of emails.slice(before)) {
+      assert.match(mail.body.text, /Total paid .*\$2\.17/)
+      assert.match(mail.body.text, /Tax .*\$0\.17/)
+    }
     assert.match(emails.at(-1).body.text, /1 × Coca-Cola .*\$2\.00/)
   }
   delete process.env.RESEND_API_KEY
@@ -266,7 +313,10 @@ try {
   const count = emails.length
   assert.equal((await post(order)).status, 400)
   assert.equal((await post({ ...manual, subtotal: 1 })).status, 400)
-  assert.deepEqual(await (await post(manual)).json(), { url: href, receiptOnly: true })
+  assert.deepEqual(await (await post(manual)).json(), {
+    url: href,
+    receiptOnly: true,
+  })
   assert.equal(sent.body.redirectUrls, undefined)
   assert.equal(sent.body.shoppingCart.lineItems[0].taxRates[0].id, 'tax')
   assert.equal(sent.body.shoppingCart.lineItems[0].unitQty, 2)
@@ -330,7 +380,29 @@ try {
       })
     if (data.action === 'status') {
       attempts++
-      return route.fulfill({ json: { paid } })
+      return route.fulfill({
+        json: {
+          paid,
+          receipt: paid
+            ? {
+                paidAt: Date.now(),
+                pickupAt: Date.now() + 1200000,
+                sandbox: true,
+                tax: 149,
+                total: 1949,
+                estimated: false,
+                items: [
+                  {
+                    name: 'Burger',
+                    spanish: 'Hamburguesa',
+                    unitQty: 1,
+                    price: 1800,
+                  },
+                ],
+              }
+            : undefined,
+        },
+      })
     }
     submitted.push(data)
     await new Promise((r) => setTimeout(r, 100))
@@ -381,13 +453,34 @@ try {
   assert(await page.isDisabled('#checkout'))
   await page.getByText(/Do not pay again/).waitFor({ timeout: 22000 })
   assert(await page.isDisabled('#checkout'))
-  assert.equal(await page.locator('#checkout').innerText(), 'Awaiting confirmation')
+  assert.equal(
+    await page.locator('#checkout').innerText(),
+    'Awaiting confirmation',
+  )
   assert.equal(submitted.length, 2)
   paid = true
   await page.click('#refresh-payment')
   await page.getByText(/Test payment confirmed/).waitFor()
   assert(attempts > 0)
+  const receipt = page.locator('#paid-receipt')
+  assert.match(await receipt.innerText(), /20 min/)
+  assert.match(await receipt.innerText(), /\$19\.49/)
+  assert.match(await receipt.innerText(), /#AAAAAAAA/)
+  assert(await page.isHidden('.basket'))
+  assert(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await page.goto('about:blank')
+  await page.goto(base + '#receipt=' + 'a'.repeat(64))
+  await receipt.waitFor()
+  await page.click('#language-switch')
+  assert.match(await receipt.innerText(), /Total pagado/)
+  await page.click('#language-switch')
+  await page.emulateMedia({ media: 'print' })
+  assert(await page.isVisible('#paid-receipt'))
+  assert(await page.isHidden('#paid-receipt button'))
+  await page.emulateMedia({ media: 'screen' })
   assert.equal(await page.locator('.summary strong').innerText(), '$0.00')
+  await page.click('#order .more')
+  await page.goto(base + '?checkout=cancelled')
   await page.click('[data-add="burger"]')
   await page.goto(base + '?checkout=return')
   assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
