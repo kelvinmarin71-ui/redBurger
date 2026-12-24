@@ -82,8 +82,8 @@ function receipts() {
     saveTicket: (ref, ticket) => write('ticket/' + ref, ticket, day),
     readTicket: (ref) => read('ticket/' + ref),
     removeTicket: (ref) => store.delete('ticket/' + ref),
-    markPaid: (ref) => write('paid/' + ref, true, 7 * day),
-    approved: async (ref) => (await read('paid/' + ref)) === true,
+    markPaid: (ref, receipt = true) => write('paid/' + ref, receipt, 7 * day),
+    approved: async (ref) => (await read('paid/' + ref)) || false,
   }
 }
 
