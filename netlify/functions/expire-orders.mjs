@@ -10,7 +10,7 @@ export default async function expireOrders() {
   for await (const { blobs } of store.list({ paginate: true })) {
     for (let i = 0; i < blobs.length; i += 12) {
       await Promise.all(blobs.slice(i, i + 12).map(async ({ key }) => {
-        if (!/^(ticket|paid)\/[a-f0-9]{64}$/.test(key)) return
+        if (!/^(ticket|paid|print)\/[a-f0-9]{64}$/.test(key)) return
         const entry = await store.getMetadata(key)
         if (entry?.metadata?.expires <= now) await store.delete(key)
       }))

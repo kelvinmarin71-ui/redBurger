@@ -15,7 +15,13 @@ const session = '83dc3a05-a38a-406e-a983-dcdc9cfac4fe'
 const href = 'https://checkout.clover.com/test'
 const markers = new Map()
 const pending = new Map()
+const claimed = new Set()
 const store = {
+  async claimPrint(ref) {
+    if (claimed.has(ref)) return false
+    claimed.add(ref)
+    return true
+  },
   async saveTicket(ref, ticket) {
     pending.set(ref, ticket)
   },
@@ -113,9 +119,38 @@ for (const invalid of [
 const network = globalThis.fetch
 let sent
 const emails = []
+const prints = []
+const merchantUrl = 'https://api.clover.com/v3/merchants/' + merchant
+let printStatus = 200
+let lookupStatus = 200
+let printOrder = 'ORDER123'
+delete process.env.CLOVER_PRINT_TOKEN
 let mailStatus = 200
 try {
   globalThis.fetch = async (url, init) => {
+    if (url === merchantUrl + '/payments/soda?expand=order') {
+      return Response.json(
+        {
+          id: 'soda',
+          amount: 225,
+          result: 'SUCCESS',
+          order: { id: printOrder },
+        },
+        { status: lookupStatus },
+      )
+    }
+    if (url === merchantUrl + '/print_event') {
+      prints.push({
+        method: init.method,
+        headers: init.headers,
+        body: JSON.parse(init.body),
+      })
+      if (!printStatus) throw new Error('lost response')
+      return Response.json(
+        { id: 'event', state: 'CREATED' },
+        { status: printStatus },
+      )
+    }
     if (
       url === 'https://api.clover.com/v3/merchants/TESTMERCHANT/payments/soda'
     ) {
@@ -200,7 +235,12 @@ try {
   assert.match(emails[0].body.text, /Test Guest/)
   assert.match(emails[0].body.text, /No onion/)
   assert(!JSON.stringify(emails[0].body).includes(order.email))
+  assert.equal(prints.length, 0)
+  assert.equal(claimed.size, 0)
 
+  // First check the receipt-only storage adapter without a printer.
+  const claimPrint = store.claimPrint
+  delete store.claimPrint
   process.env.CLOVER_ENVIRONMENT = 'production'
   const next = await (
     await post({
@@ -301,6 +341,62 @@ try {
       assert.match(mail.body.text, /Tax .*\$0\.17/)
     }
     assert.match(emails.at(-1).body.text, /1 × Coca-Cola .*\$2\.08/)
+  }
+  assert.equal(prints.length, 0)
+  store.claimPrint = claimPrint
+  const buyDrink = async () => {
+    markers.clear()
+    claimed.clear()
+    return (
+      await post({ ...order, items: [['coca-cola', 1]], subtotal: 208 })
+    ).json()
+  }
+  const paid = { id: 'soda' }
+  const drink = await buyDrink()
+  await notify(paid, 'wrong')
+  await notify({ ...paid, status: 'DECLINED' })
+  await notify({ ...paid, data: 'other-session' })
+  await post({ action: 'status', ref: drink.ref })
+  assert.equal(prints.length, 0)
+  const printerErrors = mock.method(console, 'error', () => {})
+  try {
+    // Mail retries and concurrent confirmations must never create extra tickets.
+    mailStatus = 403
+    await Promise.all([notify(paid), notify(paid)])
+    assert.equal(prints.length, 1)
+    assert.equal(prints[0].method, 'POST')
+    assert.deepEqual(prints[0].body, { orderRef: { id: printOrder } })
+    assert.equal(prints[0].headers.Authorization, 'Bearer test-key')
+    mailStatus = 200
+    await notify(paid)
+    await notify(paid)
+    assert.equal(prints.length, 1)
+    assert(!pending.has(drink.ref))
+    assert(!JSON.stringify(markers.get(drink.ref)).includes(printOrder))
+    process.env.CLOVER_PRINT_TOKEN = 'print-only-test'
+    for (const failure of ['permission', 'invalid', 'rejected', 'timeout']) {
+      const before = emails.length
+      const jobs = prints.length
+      const { ref } = await buyDrink()
+      lookupStatus = failure === 'permission' ? 403 : 200
+      printOrder = failure === 'invalid' ? '../invalid' : 'ORDER123'
+      printStatus = failure === 'timeout' ? 0 : 403
+      assert.equal((await notify(paid)).status, 200)
+      await notify(paid)
+      assert.equal(emails.length, before + 2)
+      assert.equal(markers.get(ref).total, 225)
+      assert.equal(
+        prints.length,
+        jobs + Number(['rejected', 'timeout'].includes(failure)),
+      )
+    }
+    assert.equal(prints.at(-1).headers.Authorization, 'Bearer print-only-test')
+    assert(
+      !JSON.stringify(printerErrors.mock.calls).includes('print-only-test'),
+    )
+  } finally {
+    delete process.env.CLOVER_PRINT_TOKEN
+    printerErrors.mock.restore()
   }
   delete process.env.RESEND_API_KEY
   assert.equal((await post(order)).status, 200)

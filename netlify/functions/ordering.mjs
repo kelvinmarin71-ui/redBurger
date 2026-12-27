@@ -68,7 +68,7 @@ async function pickupSettings(origin) {
 
 // Netlify provides a private site store across deploys. A strong read lets
 // the customer see the approval immediately after the webhook writes it.
-function receipts() {
+function receipts(autoPrint = false) {
   const store = getStore({ name: 'clover-orders', consistency: 'strong' })
   async function read(key) {
     const record = await store.get(key, { type: 'json' })
@@ -79,6 +79,14 @@ function receipts() {
     await store.setJSON(key, { expires, value }, { metadata: { expires } })
   }
   return {
+    // Shared across concurrent webhook deliveries and production deploys.
+    claimPrint: autoPrint ? async (ref) => {
+      const { modified } = await store.set('print/' + ref, 'reserved', {
+        onlyIfNew: true,
+        metadata: { expires: Date.now() + 7 * day },
+      })
+      return modified === true
+    } : undefined,
     saveTicket: (ref, ticket) => write('ticket/' + ref, ticket, day),
     readTicket: (ref) => read('ticket/' + ref),
     removeTicket: (ref) => store.delete('ticket/' + ref),
@@ -87,11 +95,15 @@ function receipts() {
   }
 }
 
-export default async function ordering(request) {
+export default async function ordering(request, context) {
   const url = new URL(request.url)
+  // Use the truck's default Clover printer. Disable with CLOVER_AUTO_PRINT=false.
+  const autoPrint = context?.deploy?.context === 'production' &&
+    process.env.CLOVER_ENVIRONMENT === 'production' &&
+    process.env.CLOVER_AUTO_PRINT !== 'false'
   if (url.pathname === '/api/clover-webhook') {
     // Only the signed callback can mark a session paid.
-    return webhook(request, receipts())
+    return webhook(request, receipts(autoPrint))
   }
   if (url.pathname !== '/api/clover') return new Response(null, { status: 404 })
   if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405 })
@@ -107,6 +119,7 @@ export default async function ordering(request) {
       available,
       sandbox: process.env.CLOVER_ENVIRONMENT !== 'production',
       kitchenEmail,
+      autoPrint: kitchenEmail && autoPrint,
       receiptOnly: available && clover.receiptOnly,
     }, { headers })
   }
