@@ -48,7 +48,7 @@ const order = {
   firstName: 'Test',
   lastName: 'Guest',
   email: 'guest@example.com',
-  subtotal: 3600,
+  subtotal: 3744,
 }
 const notify = (
   changes = {},
@@ -103,6 +103,7 @@ for (const invalid of [
     ],
   },
   { subtotal: 1 },
+  { subtotal: 3600 }, // Stale two-burger cart from before the menu price change.
   { accepted: false },
   { email: 'invalid' },
   { email: 'other,guest@example.com' },
@@ -120,7 +121,7 @@ try {
     ) {
       return Response.json({
         id: 'soda',
-        amount: 217,
+        amount: 225,
         taxAmount: 17,
         result: 'SUCCESS',
       })
@@ -148,7 +149,7 @@ try {
   assert.equal(sent.body.redirectUrls.success, origin + '/?checkout=return')
   assert.deepEqual(sent.body.shoppingCart.lineItems, [
     {
-      price: 1800,
+      price: 1872,
       unitQty: 2,
       name: 'Triple-Protein Grilled Burger',
       note: 'Pickup / Retiro: No onion',
@@ -194,7 +195,7 @@ try {
   assert.match(emails[0].body.subject, /TEST/)
   assert.match(
     emails[0].body.text,
-    /2 × Hamburguesa parrillera triple .*\$36\.00/,
+    /2 × Hamburguesa parrillera triple .*\$37\.44/,
   )
   assert.match(emails[0].body.text, /Test Guest/)
   assert.match(emails[0].body.text, /No onion/)
@@ -212,7 +213,7 @@ try {
         ['sprite', 1],
         ['nestea-durazno', 2],
       ],
-      subtotal: 5400,
+      subtotal: 5616,
       to: 'wrong@example.com',
     })
   ).json()
@@ -222,8 +223,8 @@ try {
       .slice(2)
       .map(({ name, price, unitQty }) => [name, price, unitQty]),
     [
-      ['Sprite', 200, 1],
-      ['Nestea Durazno', 300, 2],
+      ['Sprite', 208, 1],
+      ['Nestea Durazno', 312, 2],
     ],
   )
   mailStatus = 403
@@ -267,8 +268,8 @@ try {
   assert.doesNotMatch(emails[3].body.subject, /TEST/)
   assert.match(emails[3].body.html, /&lt;b&gt;Sin cebolla&lt;\/b&gt;/)
   assert.match(emails[3].body.text, /1 × Perro Parrillero/)
-  assert.match(emails[3].body.text, /2 × Nestea Durazno .*\$6\.00/)
-  assert.match(emails[3].body.text, /\$54\.00/)
+  assert.match(emails[3].body.text, /2 × Nestea Durazno .*\$6\.24/)
+  assert.match(emails[3].body.text, /\$56\.16/)
   assert.equal(pending.size, 0)
   for (const data of [
     { checkoutSessionId: session },
@@ -283,7 +284,7 @@ try {
       await post({
         ...order,
         items: [['coca-cola', 1]],
-        subtotal: 200,
+        subtotal: 208,
       })
     ).json()
     assert(pending.has(drink.ref))
@@ -293,13 +294,13 @@ try {
     assert(markers.has(drink.ref))
     assert.equal((await notify({ data, id: 'soda' })).status, 200)
     assert.equal(emails.length, before + 2)
-    assert.equal(markers.get(drink.ref).total, 217)
+    assert.equal(markers.get(drink.ref).total, 225)
     assert.equal(markers.get(drink.ref).estimated, false)
     for (const mail of emails.slice(before)) {
-      assert.match(mail.body.text, /Total paid .*\$2\.17/)
+      assert.match(mail.body.text, /Total paid .*\$2\.25/)
       assert.match(mail.body.text, /Tax .*\$0\.17/)
     }
-    assert.match(emails.at(-1).body.text, /1 × Coca-Cola .*\$2\.00/)
+    assert.match(emails.at(-1).body.text, /1 × Coca-Cola .*\$2\.08/)
   }
   delete process.env.RESEND_API_KEY
   assert.equal((await post(order)).status, 200)
@@ -319,7 +320,7 @@ try {
   assert.equal(sent.body.redirectUrls, undefined)
   assert.equal(sent.body.shoppingCart.lineItems[0].taxRates[0].id, 'tax')
   assert.equal(sent.body.shoppingCart.lineItems[0].unitQty, 2)
-  assert.equal(sent.body.shoppingCart.lineItems[0].price, 1800)
+  assert.equal(sent.body.shoppingCart.lineItems[0].price, 1872)
   assert.equal((await notify()).status, 503)
   assert.equal(await status(), false)
   assert.equal(pending.size, 0)
@@ -387,15 +388,15 @@ try {
                 paidAt: Date.now(),
                 pickupAt: Date.now() + 1200000,
                 sandbox: true,
-                tax: 149,
-                total: 1949,
+                tax: 154,
+                total: 2026,
                 estimated: false,
                 items: [
                   {
                     name: 'Burger',
                     spanish: 'Hamburguesa',
                     unitQty: 1,
-                    price: 1800,
+                    price: 1872,
                   },
                 ],
               }
@@ -439,16 +440,16 @@ try {
   }
   await pay()
   assert.equal(submitted.length, 1)
-  assert.equal(submitted[0].subtotal, 1800)
+  assert.equal(submitted[0].subtotal, 1872)
   assert.equal(submitted[0].notes, 'Sin cebolla')
   assert.equal(submitted[0].accepted, true)
   await page.goto(base + '?checkout=cancelled')
   assert.equal(await page.locator('#notes').inputValue(), 'Sin cebolla')
-  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.72')
   await pay()
   await page.goto(base + '?checkout=return')
   await page.getByText(/Checking payment/).waitFor()
-  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.72')
   assert(await page.isDisabled('#checkout'))
   await page.getByText(/Do not pay again/).waitFor({ timeout: 22000 })
   assert(await page.isDisabled('#checkout'))
@@ -463,7 +464,7 @@ try {
   assert(attempts > 0)
   const receipt = page.locator('#paid-receipt')
   assert.match(await receipt.innerText(), /20 min/)
-  assert.match(await receipt.innerText(), /\$19\.49/)
+  assert.match(await receipt.innerText(), /\$20\.26/)
   assert.match(await receipt.innerText(), /#AAAAAAAA/)
   assert(await page.isHidden('.basket'))
   assert(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth))
@@ -482,7 +483,7 @@ try {
   await page.goto(base + '?checkout=cancelled')
   await page.click('[data-add="burger"]')
   await page.goto(base + '?checkout=return')
-  assert.equal(await page.locator('.summary strong').innerText(), '$18.00')
+  assert.equal(await page.locator('.summary strong').innerText(), '$18.72')
   assert.match(
     await page.locator('#payment-result').innerText(),
     /Check your Clover receipt/,

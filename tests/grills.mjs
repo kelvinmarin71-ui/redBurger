@@ -29,10 +29,10 @@ try {
     'Parrilla Familiar',
   ])
   assert.deepEqual(await plates.locator('strong').allTextContents(), [
-    '$15.00',
-    '$22.00',
-    '$40.00',
-    '$80.00',
+    '$15.60',
+    '$22.88',
+    '$41.60',
+    '$83.20',
   ])
   await p.reload()
   await p.evaluate(() => document.fonts.ready)
@@ -68,7 +68,7 @@ try {
   await plates.last().locator('[data-step="1"]').click()
   await plates.last().locator('.add').click()
   await p.locator('#cart').click()
-  assert.equal(await p.locator('.summary strong').innerText(), '$160.00')
+  assert.equal(await p.locator('.summary strong').innerText(), '$166.40')
   await p.locator('#close').click()
   await p.locator('.all-dishes').click()
   assert.equal(await plates.count(), 25)

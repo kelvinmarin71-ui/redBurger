@@ -58,7 +58,7 @@ export const scene = `
     <div class="slot">
       <button class="pick" data-dish="${item.id}" aria-pressed="false">
         <img src="${item.photo}" alt="">
-        <span>${copy(item.name, item.spanish)}<strong>$${item.price}</strong></span>
+        <span>${copy(item.name, item.spanish)}<strong>$${item.price.toFixed(2)}</strong></span>
         <b aria-hidden="true" class="glint"></b><i>${icon('check')}</i>
       </button>
     </div>`,
