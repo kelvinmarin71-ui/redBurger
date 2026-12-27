@@ -71,9 +71,9 @@ try {
     '/assets/duo.webp',
   )
   await p.click('#order-this')
-  assert.equal(await p.locator('.summary strong').innerText(), '$15.00')
+  assert.equal(await p.locator('.summary strong').innerText(), '$15.60')
   await p.click('#lines [data-step="1"]')
-  assert.equal(await p.locator('.summary strong').innerText(), '$30.00')
+  assert.equal(await p.locator('.summary strong').innerText(), '$31.20')
   await p.click('#checkout')
   assert.match(
     await p.locator('#review').innerText(),
@@ -105,7 +105,7 @@ try {
   await p.locator('#home:not([inert])').waitFor()
   assert(!(await intro.isVisible()))
   await p.click('#cart')
-  assert.equal(await p.locator('.summary strong').innerText(), '$200.00')
+  assert.equal(await p.locator('.summary strong').innerText(), '$208.00')
   await p.click('#close')
   // Wheel, reverse gestures, interrupted transitions and keyboard navigation.
   await p.locator('#home:not([inert])').waitFor()
