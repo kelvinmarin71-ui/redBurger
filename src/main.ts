@@ -141,7 +141,7 @@ function select(dish?: Dish) {
 
 function showGreeting() {
   message.innerHTML = selection
-    ? `<em>${tr(selection.name, selection.spanish)}</em> ${tr('Great choice!', '¡Buena elección!')} &nbsp; $${selection.price}`
+    ? `<em>${tr(selection.name, selection.spanish)}</em> ${tr('Great choice!', '¡Buena elección!')} &nbsp; $${selection.price.toFixed(2)}`
     : greeting
   localize(message)
 }
