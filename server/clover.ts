@@ -376,7 +376,90 @@ async function paidReceipt(
   return receipt
 }
 
-export async function webhook(request: Request, store = receipts) {
+type OrderStore = typeof receipts & {
+  claimPrint?: (ref: string) => Promise<boolean>
+}
+
+// Keep the printer path independent of the customer receipt and both emails.
+// Only Clover's payment lookup can supply an order ID, never the browser.
+async function printTicket(
+  config: Config,
+  paymentId: unknown,
+  ref: string,
+  receipt: Receipt,
+  claim: (ref: string) => Promise<boolean>,
+) {
+  const number = ref.slice(0, 8).toUpperCase()
+  const base =
+    config.api + '/v3/merchants/' + encodeURIComponent(config.merchant)
+  const headers = {
+    Authorization:
+      'Bearer ' + (process.env.CLOVER_PRINT_TOKEN?.trim() || config.key),
+    Accept: 'application/json',
+    'User-Agent': 'RedZoneBurger/1.0',
+  }
+  if (typeof paymentId !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(paymentId)) {
+    console.error('Clover print missing payment ID', number)
+    return
+  }
+  const subtotal = receipt.items.reduce(
+    (sum, i) => sum + i.unitQty * i.price,
+    0,
+  )
+  // Retry a transient read while Clover finishes associating the order.
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 500))
+    const response = await fetch(
+      base + '/payments/' + paymentId + '?expand=order',
+      {
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+      },
+    ).catch(() => null)
+    if (!response?.ok) {
+      const status = response?.status ?? 0
+      if (!i && (!status || status === 404 || status >= 500)) continue
+      console.error('Clover print lookup failed', number, status)
+      return
+    }
+    const payment = await response.json()
+    const id = payment.order?.id
+    if (!id && !i) continue
+    if (
+      payment.id !== paymentId ||
+      payment.result !== 'SUCCESS' ||
+      payment.voided ||
+      !Number.isSafeInteger(payment.amount) ||
+      payment.amount < subtotal ||
+      (!receipt.estimated && payment.amount !== receipt.total) ||
+      typeof id !== 'string' ||
+      !/^[a-z0-9_-]{1,64}$/i.test(id)
+    ) {
+      console.error('Clover print order could not be verified', number)
+      return
+    }
+    // Reserve atomically before the only POST. A timeout can mean Clover
+    // has already queued the ticket. Never automatically repeat that POST.
+    if (!(await claim(ref))) return
+    const result = await fetch(base + '/print_event', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(3500),
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderRef: { id } }),
+    })
+    const job = result.ok ? await result.json() : null
+    if (!job?.id || job.state === 'FAILED') {
+      console.error('Clover print request failed', number, result.status)
+      return
+    }
+    console.info('Clover print request accepted', number)
+    return
+  }
+}
+
+export async function webhook(request: Request, store: OrderStore = receipts) {
   if (request.method !== 'POST') return reply({}, 405)
   const config = settings(store === receipts)
   if (!config || !config.secret || config.receiptOnly) return unavailable()
@@ -423,6 +506,7 @@ export async function webhook(request: Request, store = receipts) {
   const ref = reference(config, session)
   let ticket: KitchenTicket | null
   let receipt: Receipt
+  let printing: Promise<void> | undefined
   try {
     ticket = await store.readTicket(ref)
     if (!ticket) {
@@ -441,6 +525,20 @@ export async function webhook(request: Request, store = receipts) {
     else {
       receipt = await paidReceipt(config, event, ticket, time)
       await store.markPaid(ref, receipt)
+      if (config.mode === 'production' && store.claimPrint) {
+        printing = printTicket(
+          config,
+          event.id,
+          ref,
+          receipt,
+          store.claimPrint,
+        ).catch(() =>
+          console.error(
+            'Clover print unconfirmed',
+            ref.slice(0, 8).toUpperCase(),
+          ),
+        )
+      }
     }
   } catch {
     console.error('Clover approval storage unavailable')
@@ -452,5 +550,7 @@ export async function webhook(request: Request, store = receipts) {
   } catch {
     console.error('Order notification failed for order', ref.slice(0, 8))
     return unavailable()
+  } finally {
+    await printing
   }
 }
